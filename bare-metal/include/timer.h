@@ -10,5 +10,7 @@ bool timer_irq_pending(void);
 uint32_t timer_irq_handler(void);
 /* Free-running 1 MHz System Timer, microseconds since power-on */
 uint64_t timer_now_us(void);
+/* The tick length given to timer_init */
+uint32_t timer_tick_us(void);
 
 #endif /* RTOS_TIMER_H */

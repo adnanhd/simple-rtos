@@ -49,6 +49,10 @@ uint32_t timer_irq_handler(void) {
     return count_and_arm();
 }
 
+uint32_t timer_tick_us(void) {
+    return tick_us;
+}
+
 uint64_t timer_now_us(void) {
     uint32_t hi, lo;
     do {
