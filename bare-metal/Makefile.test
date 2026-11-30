@@ -1,10 +1,17 @@
-# Makefile for host unit tests (x86, using Unity framework)
+# Makefile for host tests (x86): unit tests with Unity, property tests with theft
 
 CC      = gcc
 CFLAGS  = -std=c11 -Wall -Wextra -g -Iinclude -Itests/unity/src
 LDFLAGS =
 
 UNITY_SRC = tests/unity/src/unity.c
+
+# theft (property-based testing), built with the flags it expects
+THEFT_DIR = tests/theft
+THEFT_SRC = $(wildcard $(THEFT_DIR)/*.c)
+THEFT_OBJ = $(patsubst $(THEFT_DIR)/%.c, $(BUILD)/theft/%.o, $(THEFT_SRC))
+THEFT_LIB = $(BUILD)/libtheft.a
+PROP_SRC  = tests/prop.c $(THEFT_LIB)
 
 BUILD   = build/tests
 
@@ -36,8 +43,22 @@ $(BUILD)/test_ipc: tests/test_ipc.c kernel/ipc.c kernel/mem.c kernel/scheduler.c
 $(BUILD)/test_kprintf: tests/test_kprintf.c kernel/kprintf.c $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
+# --- property tests ---
+$(BUILD)/theft/%.o: $(THEFT_DIR)/%.c | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(CC) -std=c99 -D_POSIX_C_SOURCE=199309L -g -O2 -I$(THEFT_DIR) -c $< -o $@
+
+$(THEFT_LIB): $(THEFT_OBJ)
+	ar rcs $@ $^
+
+PROP_CFLAGS = $(CFLAGS) -I$(THEFT_DIR)
+
+$(BUILD)/prop_mem: tests/prop_mem.c kernel/mem.c $(PROP_SRC) | $(BUILD)
+	$(CC) $(PROP_CFLAGS) -o $@ $^
+
 # --- test targets list (extended per phase) ---
-TESTS = $(BUILD)/test_mem $(BUILD)/test_mq $(BUILD)/test_scheduler $(BUILD)/test_semaphore $(BUILD)/test_ipc $(BUILD)/test_kprintf
+TESTS = $(BUILD)/test_mem $(BUILD)/test_mq $(BUILD)/test_scheduler $(BUILD)/test_semaphore $(BUILD)/test_ipc $(BUILD)/test_kprintf \
+        $(BUILD)/prop_mem
 
 test: $(TESTS)
 	@echo "=== Running all tests ==="
