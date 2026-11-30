@@ -100,8 +100,8 @@ $(BUILD)/test_net: tests/test_net.c $(NET_SRC) $(UNITY_SRC) | $(BUILD)
 $(BUILD)/prop_net: tests/prop_net.c $(NET_SRC) $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
-# --- cluster app modules (clock sync) ---
-CLUSTER_SRC = app/cluster/clock.c
+# --- cluster app modules (clock sync, model) ---
+CLUSTER_SRC = app/cluster/clock.c app/cluster/model.c
 
 $(BUILD)/test_cluster: tests/test_cluster.c $(CLUSTER_SRC) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) -Iapp/cluster -o $@ $^ -lm
