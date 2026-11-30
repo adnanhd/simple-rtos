@@ -121,13 +121,36 @@ void test_multiple_waiters(void) {
     semaphore_wait(&sem);
     TEST_ASSERT_EQUAL(TASK_STATE_BLOCKED, t2->state);
 
-    /* Signal should unblock one at a time (LIFO order) */
-    semaphore_signal(&sem);
-    TEST_ASSERT_EQUAL(TASK_STATE_READY, t2->state);
-    TEST_ASSERT_EQUAL(TASK_STATE_BLOCKED, t1->state);
-
+    /* Signal should unblock one at a time, oldest waiter first */
     semaphore_signal(&sem);
     TEST_ASSERT_EQUAL(TASK_STATE_READY, t1->state);
+    TEST_ASSERT_EQUAL(TASK_STATE_BLOCKED, t2->state);
+
+    semaphore_signal(&sem);
+    TEST_ASSERT_EQUAL(TASK_STATE_READY, t2->state);
+}
+
+void test_signal_waking_higher_priority_yields(void) {
+    Semaphore_t sem;
+    semaphore_init(&sem, 0);
+    TCB_t *waiter = setup_current_task(0);
+    semaphore_wait(&sem);
+
+    setup_current_task(2);
+    semaphore_signal(&sem);
+    TEST_ASSERT_EQUAL(TASK_STATE_READY, waiter->state);
+    TEST_ASSERT_EQUAL_INT(2, yield_called);
+}
+
+void test_signal_waking_lower_priority_does_not_yield(void) {
+    Semaphore_t sem;
+    semaphore_init(&sem, 0);
+    setup_current_task(3);
+    semaphore_wait(&sem);
+
+    setup_current_task(1);
+    semaphore_signal(&sem);
+    TEST_ASSERT_EQUAL_INT(1, yield_called);
 }
 
 int main(void) {
@@ -139,5 +162,7 @@ int main(void) {
     RUN_TEST(test_signal_unblocks_waiter);
     RUN_TEST(test_counting_semaphore);
     RUN_TEST(test_multiple_waiters);
+    RUN_TEST(test_signal_waking_higher_priority_yields);
+    RUN_TEST(test_signal_waking_lower_priority_does_not_yield);
     return UNITY_END();
 }

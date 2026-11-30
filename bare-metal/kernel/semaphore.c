@@ -2,7 +2,7 @@
 #include "scheduler.h"
 #include "irq.h"
 
-/* Weak symbol — overridden by real implementation on bare-metal */
+/* Weak symbol - overridden by real implementation on bare-metal */
 __attribute__((weak)) void task_yield(void) { }
 
 void semaphore_init(Semaphore_t *sem, int init_val) {
@@ -14,25 +14,28 @@ void semaphore_wait(Semaphore_t *sem) {
     uint32_t flags = irq_disable();
     sem->count--;
     if (sem->count < 0) {
+        /* Append so waiters are woken in arrival order */
+        TCB_t **tail = &sem->waiting;
+        while (*tail)
+            tail = &(*tail)->next;
         current_tcb->state = TASK_STATE_BLOCKED;
-        current_tcb->next = sem->waiting;
-        sem->waiting = current_tcb;
-        irq_restore(flags);
+        current_tcb->next = NULL;
+        *tail = current_tcb;
         task_yield();
-    } else {
-        irq_restore(flags);
     }
+    irq_restore(flags);
 }
 
 void semaphore_signal(Semaphore_t *sem) {
     uint32_t flags = irq_disable();
     sem->count++;
-    if (sem->waiting != NULL) {
-        TCB_t *task = sem->waiting;
+    TCB_t *task = sem->waiting;
+    if (task) {
         sem->waiting = task->next;
         task->next = NULL;
-        task->state = TASK_STATE_READY;
         scheduler_add_task(task);
+        if (scheduler_higher_ready())
+            task_yield();
     }
     irq_restore(flags);
 }
