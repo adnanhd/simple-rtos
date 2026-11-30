@@ -100,11 +100,20 @@ $(BUILD)/test_net: tests/test_net.c $(NET_SRC) $(UNITY_SRC) | $(BUILD)
 $(BUILD)/prop_net: tests/prop_net.c $(NET_SRC) $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
+# --- cluster app modules (clock sync) ---
+CLUSTER_SRC = app/cluster/clock.c
+
+$(BUILD)/test_cluster: tests/test_cluster.c $(CLUSTER_SRC) $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) -Iapp/cluster -o $@ $^ -lm
+
+$(BUILD)/prop_cluster: tests/prop_cluster.c $(CLUSTER_SRC) $(PROP_SRC) | $(BUILD)
+	$(CC) $(PROP_CFLAGS) -Iapp/cluster -o $@ $^
+
 # --- test targets list (extended per phase) ---
 TESTS = $(BUILD)/test_mem $(BUILD)/test_mq $(BUILD)/test_scheduler $(BUILD)/test_semaphore $(BUILD)/test_ipc $(BUILD)/test_kprintf $(BUILD)/test_mutex \
-        $(BUILD)/test_event $(BUILD)/test_latest $(BUILD)/test_periodic $(BUILD)/test_net \
+        $(BUILD)/test_event $(BUILD)/test_latest $(BUILD)/test_periodic $(BUILD)/test_net $(BUILD)/test_cluster \
         $(BUILD)/prop_mem $(BUILD)/prop_ipc $(BUILD)/prop_scheduler $(BUILD)/prop_semaphore $(BUILD)/prop_kprintf $(BUILD)/prop_mutex \
-        $(BUILD)/prop_periodic $(BUILD)/prop_net
+        $(BUILD)/prop_periodic $(BUILD)/prop_net $(BUILD)/prop_cluster
 
 test: $(TESTS)
 	@echo "=== Running all tests ==="
