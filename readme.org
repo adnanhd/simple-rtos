@@ -63,9 +63,6 @@ bare-metal/              Bare-metal ARM kernel
     ├── test_kprintf.c    15 tests
     └── unity/            Unity test framework (vendored)
 
-src/                     Original simulation RTOS (Linux/POSIX)
-include/                 Original simulation headers
-CMakeLists.txt           Original simulation build
 #+END_SRC
 
 * Prerequisites
