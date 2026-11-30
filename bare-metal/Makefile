@@ -43,7 +43,7 @@ OBJS     = $(ASM_OBJS) $(C_OBJS)
 
 TARGET   = kernel
 
-.PHONY: all clean qemu qemu-debug
+.PHONY: all clean qemu qemu-debug cluster
 
 all: $(OBJDIR)/$(TARGET).elf $(OBJDIR)/$(TARGET).bin $(OBJDIR)/kernel7.img
 
@@ -79,3 +79,10 @@ qemu-debug: $(OBJDIR)/$(TARGET).elf
 	    -serial stdio -display none -no-reboot \
 	    -S -gdb tcp::1234
 
+# Run NODES cluster nodes for DURATION seconds: make APP=cluster cluster
+NODES    ?= 5
+DURATION ?= 60
+cluster: $(OBJDIR)/$(TARGET).elf
+	@mkdir -p $(OBJDIR)/logs
+	python3 tools/cluster.py --kernel $< --nodes $(NODES) --seconds $(DURATION) \
+	    --log-dir $(OBJDIR)/logs
