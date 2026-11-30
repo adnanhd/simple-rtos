@@ -5,6 +5,7 @@
  * Sets up exception vectors, mode stacks, clears BSS, and jumps to C.
  */
 
+.arch_extension virt
 .section .init, "ax"
 .global _start
 
@@ -27,6 +28,20 @@ _reset_handler:
     and r0, r0, #3
     cmp r0, #0
     bne _park_core
+
+    /* Leave HYP mode: the Pi firmware enters kernel7.img in HYP, and cps
+     * cannot change mode from there. Return to SVC with IRQ/FIQ masked. */
+    mrs r0, cpsr
+    and r1, r0, #0x1F
+    cmp r1, #0x1A
+    bne _in_svc
+    bic r0, r0, #0x1F
+    orr r0, r0, #0xD3
+    msr spsr_cxsf, r0
+    adr r0, _in_svc
+    msr elr_hyp, r0
+    eret
+_in_svc:
 
     /* Set VBAR to our vector table */
     ldr r0, =_start

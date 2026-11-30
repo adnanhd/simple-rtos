@@ -11,5 +11,7 @@ typedef struct {
 void semaphore_init(Semaphore_t *sem, int init_val);
 void semaphore_wait(Semaphore_t *sem);
 void semaphore_signal(Semaphore_t *sem);
+/* From an interrupt handler: never yields, irq_dispatch switches after */
+void semaphore_signal_isr(Semaphore_t *sem);
 
 #endif /* RTOS_SEMAPHORE_H */

@@ -8,6 +8,7 @@ typedef struct {
 static ReadyQueue_t ready_queues[MAX_PRIORITIES];
 static TCB_t task_pool[MAX_TASKS];
 static uint32_t next_task_id;
+static uint32_t tick_count;
 
 TCB_t *current_tcb;
 
@@ -22,6 +23,7 @@ void scheduler_init(void) {
     }
     current_tcb = NULL;
     next_task_id = 0;
+    tick_count = 0;
 }
 
 static void enqueue_ready(TCB_t *tcb) {
@@ -90,6 +92,34 @@ void scheduler_remove_task(TCB_t *tcb) {
     }
 }
 
+/* True when a ready task has a higher priority than the running one. */
+bool scheduler_higher_ready(void) {
+    if (!current_tcb)
+        return false;
+    for (int p = 0; p < current_tcb->priority; p++)
+        if (ready_queues[p].head != NULL)
+            return true;
+    return false;
+}
+
+/* Put the running task back in the ready queue if a higher one is ready */
+void scheduler_preempt(void) {
+    if (current_tcb && current_tcb->state == TASK_STATE_RUNNING && scheduler_higher_ready()) {
+        current_tcb->state = TASK_STATE_READY;
+        enqueue_ready(current_tcb);
+    }
+}
+
+void scheduler_set_priority(TCB_t *tcb, uint8_t priority) {
+    if (tcb->state == TASK_STATE_READY) {
+        scheduler_remove_task(tcb);
+        tcb->priority = priority;
+        enqueue_ready(tcb);
+    } else {
+        tcb->priority = priority;
+    }
+}
+
 TCB_t *scheduler_select_next(void) {
     for (int p = 0; p < MAX_PRIORITIES; p++) {
         TCB_t *next = dequeue_ready((uint8_t)p);
@@ -100,11 +130,24 @@ TCB_t *scheduler_select_next(void) {
             return next;
         }
     }
-    /* No ready tasks — return current (should be idle task) */
+    /* No ready task; cannot happen once kernel_start has added the idle task */
     return current_tcb;
 }
 
+uint32_t scheduler_ticks(void) {
+    return tick_count;
+}
+
+/* Advance *wake by period; return the ticks left until it, 0 if passed. */
+uint32_t scheduler_delay_until(uint32_t *wake, uint32_t period) {
+    *wake += period;
+    int32_t left = (int32_t)(*wake - tick_count);
+    return left > 0 ? (uint32_t)left : 0;
+}
+
 void scheduler_tick(void) {
+    tick_count++;
+
     /* Decrement sleeping tasks and wake them if ready */
     for (int i = 0; i < MAX_TASKS; i++) {
         if (task_pool[i].state == TASK_STATE_SLEEPING) {
@@ -117,11 +160,11 @@ void scheduler_tick(void) {
         }
     }
 
-    /* Decrement current task's time slice */
+    /* Preempt the current task when its slice ends or a higher priority woke */
     if (current_tcb && current_tcb->state == TASK_STATE_RUNNING) {
         if (current_tcb->time_slice > 0)
             current_tcb->time_slice--;
-        if (current_tcb->time_slice == 0) {
+        if (current_tcb->time_slice == 0 || scheduler_higher_ready()) {
             current_tcb->state = TASK_STATE_READY;
             enqueue_ready(current_tcb);
         }
