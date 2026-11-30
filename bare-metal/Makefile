@@ -12,7 +12,7 @@ PLATFORM ?= RPI2
 CFLAGS  = -mcpu=cortex-a7 -mfloat-abi=soft \
           -ffreestanding -nostdlib -nostartfiles \
           -Wall -Wextra -O2 -g \
-          -fno-tree-loop-distribute-patterns \
+          -mno-unaligned-access -fno-tree-loop-distribute-patterns \
           -DPLATFORM_$(PLATFORM) \
           -Iinclude
 
