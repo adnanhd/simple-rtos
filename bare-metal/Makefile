@@ -25,7 +25,7 @@ ASM_SRCS = arch/startup.s arch/context_switch.s arch/vectors.s
 C_SRCS   = kernel/kernel.c kernel/scheduler.c kernel/semaphore.c \
            kernel/ipc.c kernel/mq.c kernel/mem.c kernel/irq.c \
            kernel/kprintf.c kernel/libc.c \
-           drivers/uart.c drivers/timer.c \
+           drivers/uart.c drivers/timer.c drivers/miniuart.c \
            app/main.c
 
 OBJDIR   = build
