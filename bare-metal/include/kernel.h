@@ -4,6 +4,7 @@
 #include "types.h"
 
 #define MAX_PRIORITIES  8
+#define IDLE_PRIORITY   (MAX_PRIORITIES - 1)  /* kernel_start adds the idle task here */
 #define MAX_TASKS       16
 #define TASK_STACK_SIZE 4096
 #define DEFAULT_TIME_SLICE 10

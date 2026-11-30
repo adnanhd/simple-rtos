@@ -110,7 +110,7 @@ TCB_t *scheduler_select_next(void) {
             return next;
         }
     }
-    /* No ready tasks — return current (should be idle task) */
+    /* No ready task; cannot happen once kernel_start has added the idle task */
     return current_tcb;
 }
 

@@ -5,12 +5,10 @@
 #include "mem.h"
 #include "kprintf.h"
 #include "irq.h"
+#include "task.h"
 
 extern void context_switch(uint32_t **old_sp, uint32_t *new_sp);
 extern void task_initial_entry(void);
-
-/* Declared in irq.h */
-extern void irq_enable(void);
 
 static void task_init_stack(TCB_t *tcb, TaskFunction_t func) {
     uint32_t *sp = tcb->stack_base + (TASK_STACK_SIZE / sizeof(uint32_t));
@@ -35,8 +33,6 @@ static void task_init_stack(TCB_t *tcb, TaskFunction_t func) {
 
     tcb->sp = sp;
 }
-
-extern TCB_t *scheduler_get_task_pool(void);
 
 int task_create(TaskFunction_t func, uint8_t priority) {
     if (priority >= MAX_PRIORITIES)
@@ -94,5 +90,29 @@ void task_exit(void) {
     while (1) ;
 }
 
-/* Declared in scheduler.c, needed here */
-extern TCB_t *scheduler_alloc_task(void);
+static void idle_task(void) {
+    while (1)
+        __asm__ volatile("wfi");
+}
+
+void kernel_start(uint32_t tick_us) {
+    /* Something is always ready, so a task that blocks always switches away */
+    if (task_create(idle_task, IDLE_PRIORITY) < 0) {
+        kprintf("ERROR: no room for the idle task\n");
+        while (1)
+            __asm__ volatile("wfi");
+    }
+    TCB_t *first = scheduler_select_next();
+    timer_init(tick_us);
+    /* Load the first task's frame; its CPSR turns IRQs on */
+    __asm__ volatile(
+        "mov sp, %0\n"
+        "pop {r0-r12, lr}\n"
+        "pop {r2}\n"
+        "msr cpsr_c, r2\n"
+        "bx lr\n"
+        :
+        : "r"(first->sp)
+        : "memory");
+    __builtin_unreachable();
+}
