@@ -17,15 +17,71 @@
 #define UART_FR_TXFF    (1 << 5)
 #define UART_FR_RXFE    (1 << 4)
 
+#define GPFSEL1         (PERIPHERAL_BASE + 0x200004)
+
+/* VideoCore mailbox, property channel */
+#define MBOX_BASE       (PERIPHERAL_BASE + 0xB880)
+#define MBOX_READ       (MBOX_BASE + 0x00)
+#define MBOX_STATUS     (MBOX_BASE + 0x18)
+#define MBOX_WRITE      (MBOX_BASE + 0x20)
+#define MBOX_FULL       0x80000000
+#define MBOX_EMPTY      0x40000000
+#define MBOX_PROP_CH    8
+#define MBOX_BUS_ALIAS  0xC0000000  /* uncached GPU view of ARM RAM */
+
+#define UART_CLOCK_HZ   3000000
+#define MBOX_POLLS      (1u << 22)
+
+/* Ask the firmware to run the UART clock at UART_CLOCK_HZ; newer firmware
+ * defaults to 48 MHz, which breaks the fixed divisors below. */
+static void uart_clock_set(void) {
+    static volatile uint32_t __attribute__((aligned(16))) msg[9];
+    msg[0] = sizeof(msg);
+    msg[1] = 0;             /* request */
+    msg[2] = 0x00038002;    /* tag: set clock rate */
+    msg[3] = 12;
+    msg[4] = 0;
+    msg[5] = 2;             /* clock id: UART */
+    msg[6] = UART_CLOCK_HZ;
+    msg[7] = 0;             /* skip turbo */
+    msg[8] = 0;             /* end tag */
+
+    uint32_t req = ((uint32_t)msg | MBOX_BUS_ALIAS) | MBOX_PROP_CH;
+    /* Give up after MBOX_POLLS reads: a firmware that never answers leaves
+     * the clock as it was instead of hanging the boot with no console */
+    uint32_t polls = MBOX_POLLS;
+    dmb();
+    while ((mmio_read(MBOX_STATUS) & MBOX_FULL) && --polls)
+        ;
+    if (!polls)
+        return;
+    mmio_write(MBOX_WRITE, req);
+    while (--polls) {
+        if (!(mmio_read(MBOX_STATUS) & MBOX_EMPTY) &&
+            (mmio_read(MBOX_READ) & 0xF) == MBOX_PROP_CH)
+            break;
+    }
+    dmb();
+}
+
 void uart_init(void) {
     /* Disable UART */
     mmio_write(UART_CR, 0);
+
+    uart_clock_set();
+
+    /* GPIO14/15 to ALT0 (TXD0/RXD0) */
+    uint32_t sel = mmio_read(GPFSEL1);
+    sel &= ~((7u << 12) | (7u << 15));
+    sel |= (4u << 12) | (4u << 15);
+    mmio_write(GPFSEL1, sel);
+    dmb();
 
     /* Clear pending interrupts */
     mmio_write(UART_ICR, 0x7FF);
 
     /*
-     * Set baud rate: 115200 at 3MHz UART clock (QEMU default)
+     * Set baud rate: 115200 at 3MHz UART clock
      * Divider = 3000000 / (16 * 115200) = 1.627
      * IBRD = 1, FBRD = round(0.627 * 64) = 40
      */
