@@ -9,12 +9,18 @@ OBJDUMP = $(CROSS)objdump
 
 PLATFORM ?= RPI2
 
+# Application linked into the image: demo (app/main.c) or cluster
+APP ?= demo
+APP_SRCS_demo    = app/main.c
+APP_SRCS_cluster = app/cluster/main.c app/cluster/clock.c app/cluster/model.c
+APP_FLAGS_cluster = -Iapp/cluster
+
 CFLAGS  = -mcpu=cortex-a7 -mfloat-abi=soft \
           -ffreestanding -nostdlib -nostartfiles \
           -Wall -Wextra -O2 -g \
           -mno-unaligned-access -fno-tree-loop-distribute-patterns \
           -DPLATFORM_$(PLATFORM) \
-          -Iinclude
+          -Iinclude $(APP_FLAGS_$(APP)) $(CPPFLAGS)
 
 ASFLAGS = -mcpu=cortex-a7
 
@@ -27,9 +33,9 @@ C_SRCS   = kernel/kernel.c kernel/scheduler.c kernel/semaphore.c \
            kernel/event.c kernel/latest.c kernel/periodic.c kernel/frame.c kernel/net.c \
            kernel/kprintf.c kernel/libc.c \
            drivers/uart.c drivers/timer.c drivers/link.c drivers/miniuart.c \
-           app/main.c
+           $(APP_SRCS_$(APP))
 
-OBJDIR   = build
+OBJDIR   = build$(if $(filter-out demo,$(APP)),/$(APP))
 
 ASM_OBJS = $(patsubst arch/%.s, $(OBJDIR)/arch/%.o, $(ASM_SRCS))
 C_OBJS   = $(patsubst %.c, $(OBJDIR)/%.o, $(C_SRCS))
@@ -72,3 +78,4 @@ qemu-debug: $(OBJDIR)/$(TARGET).elf
 	qemu-system-arm -M raspi2b -kernel $< \
 	    -serial stdio -display none -no-reboot \
 	    -S -gdb tcp::1234
+
