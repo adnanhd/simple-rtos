@@ -1,0 +1,310 @@
+#+TITLE: RTOS API
+
+The calls an application makes, grouped by header under ~bare-metal/include/~.
+Priorities run from 0 (highest) to 7; ~kernel_start~ puts the idle task at 7.
+A tick is the period given to ~kernel_start~, 1 ms in both apps.
+
+* Where each call may be made
+- Before ~kernel_start~: every ~*_init~, ~task_create~, ~ipc_init~,
+  ~mq_subscribe~, ~net_subscribe~, ~latest_init~, ~kprintf_init~.
+- From a task only, since they may block or switch tasks: ~task_yield~,
+  ~task_sleep~, ~task_delay_until~, ~task_exit~, ~semaphore_wait~,
+  ~semaphore_signal~, ~mutex_lock~, ~mutex_unlock~, ~event_wait~,
+  ~event_set~, ~ipc_send~, ~ipc_receive~, ~periodic_wait~, ~periodic_done~,
+  ~net_send~, ~net_poll~.
+- From an interrupt handler: ~semaphore_signal_isr~, ~latest_put~,
+  ~latest_get~, ~timer_now_us~, ~irq_disable~, ~irq_restore~.
+
+* Tasks: task.h
+- ~int task_create(TaskFunction_t func, uint8_t priority)~ :: adds a task
+  that runs ~void func(void)~ on its own 4096-byte stack from the heap.
+  Returns the task id, or -1 for a priority above 7, all 16 task slots in
+  use, or no memory. Call it before ~kernel_start~; it does not mask
+  interrupts.
+- ~void kernel_start(uint32_t tick_us)~ :: adds the idle task, starts the
+  System Timer with a tick every ~tick_us~ and runs the highest-priority
+  ready task. Never returns.
+- ~void task_yield(void)~ :: puts the caller at the back of its priority
+  and runs the highest-priority ready task, which may be the caller again.
+- ~void task_sleep(uint32_t ticks)~ :: sleeps for ~ticks~ ticks.
+- ~void task_delay_until(uint32_t *wake, uint32_t period)~ :: advances
+  ~*wake~ by ~period~ and sleeps until that tick; returns at once if it has
+  passed. Start with ~*wake = scheduler_ticks()~. ~periodic.h~ builds on it.
+- ~void task_exit(void)~ :: ends the caller. A task whose function returns
+  ends the same way.
+
+Scheduling: the highest-priority ready task runs. Tasks of one priority
+take turns every 10 ticks. A task woken at a higher priority runs at once:
+from a task through the call that woke it, from an interrupt handler when
+the handler returns.
+
+#+BEGIN_SRC c
+static void blink(void) {
+    uint32_t wake = scheduler_ticks();
+    while (1) {
+        task_delay_until(&wake, 500);   /* every 500 ticks, no drift */
+        kprintf("tick %u\n", wake);
+    }
+}
+
+void kernel_main(void) {
+    uart_init();
+    kprintf_init(uart_putc);
+    init_allocator();
+    scheduler_init();
+    task_create(blink, 1);
+    kernel_start(1000);                 /* 1 ms tick */
+}
+#+END_SRC
+
+* Time: timer.h, scheduler.h
+- ~uint64_t timer_now_us(void)~ :: microseconds since power-on, from the
+  free-running 1 MHz System Timer.
+- ~uint32_t timer_tick_us(void)~ :: the tick length given to ~kernel_start~.
+- ~uint32_t scheduler_ticks(void)~ :: ticks since ~kernel_start~; wraps
+  after 2^32 ticks (49 days at 1 ms). A late timer interrupt counts every
+  tick it missed.
+
+* Interrupts: irq.h
+- ~uint32_t irq_disable(void)~, ~void irq_restore(uint32_t flags)~ :: mask
+  IRQs and restore the previous state; pairs nest.
+- ~void irq_enable(void)~ :: unmasks IRQs.
+- ~void irq_attach(unsigned irq, irq_handler_t handler)~ :: routes GPU
+  interrupt ~irq~ (0 to 63) to ~void handler(void)~ and enables it. The
+  handler runs with IRQs off; it may wake tasks with the ~_isr~ calls, and
+  the switch happens when it returns.
+
+* Semaphores: semaphore.h
+A counting semaphore; waiters are woken oldest first.
+- ~void semaphore_init(Semaphore_t *sem, int init_val)~
+- ~void semaphore_wait(Semaphore_t *sem)~ :: takes one count; blocks while
+  none is left. A negative ~count~ is the number of waiters.
+- ~void semaphore_signal(Semaphore_t *sem)~ :: gives one count and wakes
+  the oldest waiter; yields if that waiter has a higher priority.
+- ~void semaphore_signal_isr(Semaphore_t *sem)~ :: the same from an
+  interrupt handler; it never yields.
+
+* Mutexes: mutex.h
+Mutual exclusion with priority inheritance: while tasks wait, the owner
+runs at the highest priority among them, so a middle-priority task cannot
+hold up a high-priority waiter. Waiters get it oldest first. Not
+recursive; a task holds at most one mutex at a time, and only the owner
+unlocks.
+- ~void mutex_init(Mutex_t *m)~
+- ~void mutex_lock(Mutex_t *m)~ :: takes it, or blocks until the owner
+  hands it over.
+- ~void mutex_unlock(Mutex_t *m)~ :: drops back to the owner's own
+  priority, hands the mutex to the oldest waiter and yields if a higher
+  task is ready.
+
+Use a mutex for a resource held across a slow operation (a UART send);
+use ~irq_disable~ for a few instructions.
+
+* Events: event.h
+A flag that stays set, for "has X happened yet".
+- ~void event_init(Event_t *e)~
+- ~void event_wait(Event_t *e)~ :: returns at once if set, else blocks.
+- ~void event_set(Event_t *e)~ :: sets it and wakes every waiter; yields if
+  one of them has a higher priority. There is no clear.
+
+#+BEGIN_SRC c
+static Event_t started;             /* event_init(&started) before kernel_start */
+
+static void worker(void) {
+    event_wait(&started);           /* blocks until the START message */
+    while (1)
+        task_sleep(100);
+}
+
+static void on_start(const NetMessage_t *m) {
+    (void)m;
+    event_set(&started);
+}
+#+END_SRC
+
+* Message queues: ipc.h
+A bounded FIFO of pointer-sized messages between tasks.
+- ~int ipc_init(IPC_t *q, size_t capacity)~ :: allocates room for
+  ~capacity~ messages from the heap; -1 if there is no memory.
+- ~int ipc_send(IPC_t *q, void *message)~ :: appends; blocks while the
+  queue is full. Returns 0.
+- ~int ipc_receive(IPC_t *q, void **message)~ :: takes the oldest; blocks
+  while the queue is empty. Returns 0.
+- ~void ipc_destroy(IPC_t *q)~ :: frees the buffer; no task may be waiting.
+
+Waiting senders and receivers are served oldest first. Send an integer as
+~(void *)(uintptr_t)n~; a pointer must stay valid until it is received.
+
+* Publish and subscribe: mq.h
+Callbacks called in the publisher's own context, at once.
+- ~void mq_init(MQ_t *queue)~
+- ~int mq_subscribe(MQ_t *queue, MessageCallback_t callback, void *context)~
+  :: adds ~void callback(void *message, void *context)~; -1 for a NULL
+  callback or no memory. The newest subscriber is called first.
+- ~int mq_unsubscribe(MQ_t *queue, MessageCallback_t callback, void *context)~
+  :: removes the pair; -1 if it is not subscribed.
+- ~void mq_publish(MQ_t *queue, void *message)~ :: calls every subscriber
+  with ~message~.
+
+mq does no locking: subscribe before ~kernel_start~ and publish from one task.
+
+* Latest-value cells: latest.h
+The newest value of something one task produces and others read (model
+weights, a clock estimate). A get copies a whole value, never half of an
+old one and half of a new one. Copies run with IRQs off, so keep values to
+a few hundred bytes.
+- ~void latest_init(Latest_t *l, void *storage, size_t size)~ :: ~storage~
+  holds ~size~ bytes and the initial value.
+- ~void latest_put(Latest_t *l, const void *value)~ :: copies ~value~ in.
+- ~uint32_t latest_get(Latest_t *l, void *out)~ :: copies the value out;
+  returns the number of puts so far, 0 for the initial value.
+
+#+BEGIN_SRC c
+struct weights { uint16_t round; float w[5]; };
+static struct weights store;        /* the initial value: zeros */
+static Latest_t model;              /* latest_init(&model, &store, sizeof store) */
+
+static void on_weights(const struct weights *received) {
+    latest_put(&model, received);
+}
+
+static float first_weight(void) {
+    struct weights now;
+    latest_get(&model, &now);
+    return now.w[0];
+}
+#+END_SRC
+
+* Periodic jobs: periodic.h
+A job released every ~period~ ticks and due ~deadline_us~ after release,
+with statistics another task can take.
+- ~void periodic_init(Periodic_t *p, uint32_t period_ticks, uint32_t deadline_us)~
+  :: the first release is one period later; ~deadline_us~ 0 means none.
+  Call it in the job's own task.
+- ~void periodic_wait(Periodic_t *p)~ :: sleeps until the next release.
+- ~void periodic_done(Periodic_t *p)~ :: the job released by the last
+  ~periodic_wait~ is finished. A job that skips this call is not counted.
+- ~PeriodicStats_t periodic_take(Periodic_t *p)~ :: returns ~jobs~,
+  ~misses~, ~max_jitter_us~ and ~max_response_us~ since the last take, and
+  starts counting afresh.
+
+Release times are counted from the start of the first job, at whole
+periods. Jitter is start minus release; response is done minus release; a
+miss is a response past the deadline.
+
+#+BEGIN_SRC c
+static Periodic_t sense;
+
+static void sense_task(void) {
+    periodic_init(&sense, 10, 1000);    /* 100 Hz, 1 ms deadline */
+    while (1) {
+        periodic_wait(&sense);
+        read_sensor();
+        periodic_done(&sense);
+    }
+}
+
+static void report_task(void) {
+    uint32_t wake = scheduler_ticks();
+    while (1) {
+        task_delay_until(&wake, 1000);  /* once a second */
+        PeriodicStats_t s = periodic_take(&sense);
+        kprintf("%u jobs, %u missed\n", s.jobs, s.misses);
+    }
+}
+#+END_SRC
+
+* Network: net.h, frame.h, link.h
+Addressed, typed messages between nodes over the PL011, in two layers.
+
+The link layer (~frame.h~) frames bytes as
+~SYNC dst src type len payload[len] sum~, with SYNC 0x7E, a payload of at
+most 64 bytes, and ~sum~ the low byte of every byte after SYNC. Frames with
+a bad sum are dropped. Payload fields are little-endian; floats are
+IEEE-754 single.
+- ~uint8_t put_u8/put_u16/put_u32/put_u64/put_f32(struct frame *f, uint8_t at, v)~
+  :: writes ~v~ at offset ~at~; returns the next offset.
+- ~get_u16/get_u32/get_u64/get_f32(const struct frame *f, uint8_t at)~
+- ~frame_encode~, ~frame_feed~, ~frame_idle~ :: encoder and byte-at-a-time
+  parser, for another link.
+
+The network layer (~net.h~):
+- ~void net_init(NetStamp_t stamp)~ :: starts the link. ~stamp~, if not
+  NULL, is called with IRQs off right before a frame's first byte leaves,
+  to write the time of sending into it.
+- ~void net_set_address(uint8_t address)~, ~uint8_t net_address(void)~ ::
+  this node's address. Until one is set it is ~NET_BROADCAST~ (0xFF), and
+  the node takes every frame.
+- ~int net_subscribe(uint8_t type, NetHandler_t handler)~ :: calls
+  ~void handler(const NetMessage_t *m)~ for every later message of ~type~
+  (0 to 127); -1 for a type out of range or no memory.
+- ~void net_frame(struct frame *f, uint8_t dst, uint8_t type, uint8_t len)~
+  :: sets the header fields.
+- ~void net_send(struct frame *f)~ :: sends from this node; sets ~src~.
+  Sends from several tasks go one at a time under a priority-inheritance
+  mutex.
+- ~void net_poll(void)~ :: blocks until bytes arrive, then delivers every
+  complete frame whose ~dst~ is this node or ~NET_BROADCAST~. Handlers run
+  in the task that calls it, so one task calls it in a loop.
+
+A handler gets ~m->frame~ and ~m->arrived_us~, the time the receive
+interrupt took the frame's SYNC byte. The link buffers 256 received bytes;
+when they are full it stops taking bytes until half are read, so none is
+dropped.
+
+#+BEGIN_SRC c
+#define MSG_PING 'P'
+#define MSG_PONG 'Q'
+
+static void on_ping(const NetMessage_t *m) {
+    struct frame reply;
+    net_frame(&reply, m->frame.src, MSG_PONG, 2);
+    put_u16(&reply, 0, get_u16(&m->frame, 0));
+    net_send(&reply);
+}
+
+static void net_task(void) {
+    while (1)
+        net_poll();
+}
+
+void kernel_main(void) {
+    miniuart_init();
+    kprintf_init(miniuart_putc);
+    init_allocator();
+    scheduler_init();
+    net_init(NULL);
+    net_set_address(3);
+    net_subscribe(MSG_PING, on_ping);
+    task_create(net_task, 1);
+    kernel_start(1000);
+}
+#+END_SRC
+
+* Console and UARTs: kprintf.h, uart.h, miniuart.h
+- ~void kprintf_init(kputc_fn putc)~ :: sets the character output.
+- ~void kprintf(const char *fmt, ...)~ :: ~%d~, ~%i~, ~%u~, ~%x~, ~%X~, ~%p~,
+  ~%s~, ~%c~, ~%%~; no width or length modifiers, so cast 64-bit values
+  to 32 bits.
+- ~uart_init~, ~uart_putc~, ~uart_getc~, ~uart_puts~ :: the PL011 on GPIO 14
+  and 15 at 115200 baud, polled. ~uart_init~ sets the UART clock through the
+  firmware mailbox and gives up after a bounded wait.
+- ~uart_rx_ready~, ~uart_rx_byte~, ~uart_rx_irq(handler)~,
+  ~uart_rx_irq_mask(masked)~ :: interrupt-driven receive, used by the link.
+- ~miniuart_init~, ~miniuart_putc~ :: the mini UART, transmit only, at
+  115200 baud; QEMU shows it as the second ~-serial~. It does not set up
+  the GPIO pins.
+
+* Memory: mem.h
+A K&R allocator over a 1 MB static heap.
+- ~void init_allocator(void)~ :: call once, before anything allocates.
+- ~void *my_malloc(size_t nbytes)~, ~void my_free(void *ap)~,
+  ~void *my_realloc(void *ptr, size_t size)~
+
+The allocator does no locking: allocate before ~kernel_start~ or from one
+task. ~task_create~, ~ipc_init~, ~mq_subscribe~ and ~net_subscribe~
+allocate.
+
+* Kernel internals
+~scheduler.h~ (apart from ~scheduler_ticks~) and ~waitq.h~ are for kernel
+modules; an application does not call them.

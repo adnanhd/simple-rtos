@@ -26,6 +26,9 @@ Features:
 - PL011 UART serial console; mini UART console when the PL011 is the link
 - Minimal ~kprintf~ (~%d~, ~%u~, ~%x~, ~%s~, ~%c~, ~%p~)
 
+The API, with the rules on where each call may be made, is in
+[[file:docs/api.org][docs/api.org]].
+
 * Project Structure
 #+BEGIN_SRC
 bare-metal/              Bare-metal ARM kernel
@@ -118,6 +121,8 @@ bare-metal/              Bare-metal ARM kernel
     |-- prop_cluster.c    Clock error within the reported bound
     |-- theft/            theft property testing library (vendored, see VERSION)
     `-- unity/            Unity test framework (vendored)
+
+docs/api.org             API of the kernel, protocols and drivers
 #+END_SRC
 
 * Prerequisites
