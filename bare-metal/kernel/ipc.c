@@ -3,41 +3,29 @@
 #include "scheduler.h"
 #include "irq.h"
 
-/* Weak symbol — overridden by real implementation on bare-metal */
+/* Weak symbol - overridden by real implementation on bare-metal */
 __attribute__((weak)) void task_yield(void) { }
 
-static void add_waiting_consumer(IPC_t *q, TCB_t *task) {
-    WaitingNode *node = (WaitingNode *)my_malloc(sizeof(WaitingNode));
-    node->task = task;
-    node->next = q->waitingConsumers;
-    q->waitingConsumers = node;
+/* Block the current task at the tail of a wait list; IRQs must be off. */
+static void block_on(TCB_t **list) {
+    while (*list)
+        list = &(*list)->next;
+    current_tcb->state = TASK_STATE_BLOCKED;
+    current_tcb->next = NULL;
+    *list = current_tcb;
+    task_yield();
 }
 
-static TCB_t *pop_waiting_consumer(IPC_t *q) {
-    if (!q->waitingConsumers)
-        return NULL;
-    WaitingNode *node = q->waitingConsumers;
-    q->waitingConsumers = node->next;
-    TCB_t *task = node->task;
-    my_free(node);
-    return task;
-}
-
-static void add_waiting_producer(IPC_t *q, TCB_t *task) {
-    WaitingNode *node = (WaitingNode *)my_malloc(sizeof(WaitingNode));
-    node->task = task;
-    node->next = q->waitingProducers;
-    q->waitingProducers = node;
-}
-
-static TCB_t *pop_waiting_producer(IPC_t *q) {
-    if (!q->waitingProducers)
-        return NULL;
-    WaitingNode *node = q->waitingProducers;
-    q->waitingProducers = node->next;
-    TCB_t *task = node->task;
-    my_free(node);
-    return task;
+/* Make the oldest waiter ready and yield if it outranks us; IRQs must be off. */
+static void wake_one(TCB_t **list) {
+    TCB_t *task = *list;
+    if (!task)
+        return;
+    *list = task->next;
+    task->next = NULL;
+    scheduler_add_task(task);
+    if (scheduler_higher_ready())
+        task_yield();
 }
 
 int ipc_init(IPC_t *q, size_t capacity) {
@@ -54,62 +42,32 @@ int ipc_init(IPC_t *q, size_t capacity) {
 }
 
 void ipc_destroy(IPC_t *q) {
-    if (q->buffer)
-        my_free(q->buffer);
-    while (q->waitingConsumers) {
-        WaitingNode *node = q->waitingConsumers;
-        q->waitingConsumers = node->next;
-        my_free(node);
-    }
-    while (q->waitingProducers) {
-        WaitingNode *node = q->waitingProducers;
-        q->waitingProducers = node->next;
-        my_free(node);
-    }
+    my_free(q->buffer);
+    q->buffer = NULL;
 }
 
 int ipc_send(IPC_t *q, void *message) {
     uint32_t flags = irq_disable();
-    if (q->count == q->capacity) {
-        add_waiting_producer(q, current_tcb);
-        current_tcb->state = TASK_STATE_BLOCKED;
-        irq_restore(flags);
-        task_yield();
-        flags = irq_disable();
-    }
+    /* Re-check after waking: another producer may have taken the slot */
+    while (q->count == q->capacity)
+        block_on(&q->waitingProducers);
     q->buffer[q->tail] = message;
     q->tail = (q->tail + 1) % q->capacity;
     q->count++;
-    if (q->waitingConsumers) {
-        TCB_t *consumer = pop_waiting_consumer(q);
-        if (consumer) {
-            consumer->state = TASK_STATE_READY;
-            scheduler_add_task(consumer);
-        }
-    }
+    wake_one(&q->waitingConsumers);
     irq_restore(flags);
     return 0;
 }
 
 int ipc_receive(IPC_t *q, void **message) {
     uint32_t flags = irq_disable();
-    if (q->count == 0) {
-        add_waiting_consumer(q, current_tcb);
-        current_tcb->state = TASK_STATE_BLOCKED;
-        irq_restore(flags);
-        task_yield();
-        flags = irq_disable();
-    }
+    /* Re-check after waking: another consumer may have taken the message */
+    while (q->count == 0)
+        block_on(&q->waitingConsumers);
     *message = q->buffer[q->head];
     q->head = (q->head + 1) % q->capacity;
     q->count--;
-    if (q->waitingProducers) {
-        TCB_t *producer = pop_waiting_producer(q);
-        if (producer) {
-            producer->state = TASK_STATE_READY;
-            scheduler_add_task(producer);
-        }
-    }
+    wake_one(&q->waitingProducers);
     irq_restore(flags);
     return 0;
 }
