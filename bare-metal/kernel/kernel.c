@@ -50,7 +50,8 @@ int task_create(TaskFunction_t func, uint8_t priority) {
     tcb->delay_ticks = 0;
     tcb->message = NULL;
 
-    /* Allocate task stack */
+    /* Free the stack left by a dead task that used this TCB, then allocate */
+    my_free(tcb->stack_base);
     tcb->stack_base = (uint32_t *)my_malloc(TASK_STACK_SIZE);
     if (!tcb->stack_base) {
         tcb->state = TASK_STATE_DEAD;
@@ -70,28 +71,26 @@ void task_yield(void) {
         scheduler_add_task(old);
     }
     TCB_t *next = scheduler_select_next();
-    if (next != old) {
-        irq_restore(flags);
+    /* Switch with IRQs off; the resumed task restores its own CPSR */
+    if (next != old)
         context_switch(&old->sp, next->sp);
-    } else {
-        irq_restore(flags);
-    }
+    irq_restore(flags);
 }
 
 void task_sleep(uint32_t ticks) {
     uint32_t flags = irq_disable();
     current_tcb->state = TASK_STATE_SLEEPING;
     current_tcb->delay_ticks = ticks;
-    irq_restore(flags);
     task_yield();
+    irq_restore(flags);
 }
 
 void task_exit(void) {
     uint32_t flags = irq_disable();
     current_tcb->state = TASK_STATE_DEAD;
-    irq_restore(flags);
     task_yield();
-    /* Should never reach here */
+    /* Reached only if nothing else was ready; the next tick switches away */
+    irq_restore(flags);
     while (1) ;
 }
 
