@@ -12,6 +12,7 @@ PLATFORM ?= RPI2
 CFLAGS  = -mcpu=cortex-a7 -mfloat-abi=soft \
           -ffreestanding -nostdlib -nostartfiles \
           -Wall -Wextra -O2 -g \
+          -fno-tree-loop-distribute-patterns \
           -DPLATFORM_$(PLATFORM) \
           -Iinclude
 
@@ -23,7 +24,7 @@ LDFLAGS = -T kernel.ld -nostdlib
 ASM_SRCS = arch/startup.s arch/context_switch.s arch/vectors.s
 C_SRCS   = kernel/kernel.c kernel/scheduler.c kernel/semaphore.c \
            kernel/ipc.c kernel/mq.c kernel/mem.c kernel/irq.c \
-           kernel/kprintf.c \
+           kernel/kprintf.c kernel/libc.c \
            drivers/uart.c drivers/timer.c \
            app/main.c
 
