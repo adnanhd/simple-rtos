@@ -102,6 +102,14 @@ bool scheduler_higher_ready(void) {
     return false;
 }
 
+/* Put the running task back in the ready queue if a higher one is ready */
+void scheduler_preempt(void) {
+    if (current_tcb && current_tcb->state == TASK_STATE_RUNNING && scheduler_higher_ready()) {
+        current_tcb->state = TASK_STATE_READY;
+        enqueue_ready(current_tcb);
+    }
+}
+
 TCB_t *scheduler_select_next(void) {
     for (int p = 0; p < MAX_PRIORITIES; p++) {
         TCB_t *next = dequeue_ready((uint8_t)p);

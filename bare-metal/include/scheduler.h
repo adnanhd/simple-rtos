@@ -8,6 +8,7 @@ void scheduler_add_task(TCB_t *tcb);
 void scheduler_remove_task(TCB_t *tcb);
 TCB_t *scheduler_select_next(void);
 bool scheduler_higher_ready(void);
+void scheduler_preempt(void);
 void scheduler_tick(void);
 uint32_t scheduler_ticks(void);
 uint32_t scheduler_delay_until(uint32_t *wake, uint32_t period);
