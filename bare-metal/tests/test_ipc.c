@@ -3,10 +3,7 @@
 #include "ipc.h"
 #include "mem.h"
 #include "scheduler.h"
-
-/* Host stubs */
-uint32_t irq_disable(void) { return 0; }
-void irq_restore(uint32_t flags) { (void)flags; }
+#include "host_kernel.h"
 
 /* task_yield either parks the caller (longjmp back to the test, as if
  * switched away for good) or runs on_yield to play the other tasks. */
@@ -23,27 +20,7 @@ void task_yield(void) {
         longjmp(park, 1);
 }
 
-extern TCB_t *scheduler_get_task_pool(void);
-
 static IPC_t queue;
-
-static TCB_t *new_task(uint8_t priority) {
-    TCB_t *pool = scheduler_get_task_pool();
-    for (int i = 0; i < MAX_TASKS; i++) {
-        if (pool[i].state == TASK_STATE_DEAD) {
-            pool[i].priority = priority;
-            pool[i].state = TASK_STATE_RUNNING;
-            pool[i].next = NULL;
-            return &pool[i];
-        }
-    }
-    return NULL;
-}
-
-static TCB_t *setup_current_task(uint8_t priority) {
-    current_tcb = new_task(priority);
-    return current_tcb;
-}
 
 void setUp(void) {
     init_allocator();
@@ -52,7 +29,7 @@ void setUp(void) {
     park_on_yield = 0;
     on_yield = NULL;
     ipc_init(&queue, 4);
-    setup_current_task(1);
+    host_current(1);
 }
 
 void tearDown(void) {
@@ -111,7 +88,7 @@ void test_fill_to_capacity(void) {
 }
 
 void test_receive_empty_blocks(void) {
-    TCB_t *task = setup_current_task(1);
+    TCB_t *task = host_current(1);
 
     void *r;
     park_on_yield = 1;
@@ -130,7 +107,7 @@ void test_send_full_blocks(void) {
     for (int i = 0; i < 4; i++)
         ipc_send(&queue, &msgs[i]);
 
-    TCB_t *task = setup_current_task(1);
+    TCB_t *task = host_current(1);
     int extra = 5;
     park_on_yield = 1;
     if (setjmp(park) == 0) {
@@ -145,7 +122,7 @@ void test_send_full_blocks(void) {
 }
 
 void test_send_unblocks_consumer(void) {
-    TCB_t *consumer = setup_current_task(1);
+    TCB_t *consumer = host_current(1);
     void *r;
     park_on_yield = 1;
     if (setjmp(park) == 0)
@@ -153,7 +130,7 @@ void test_send_unblocks_consumer(void) {
     park_on_yield = 0;
     TEST_ASSERT_EQUAL(TASK_STATE_BLOCKED, consumer->state);
 
-    setup_current_task(1);
+    host_current(1);
     int msg = 99;
     ipc_send(&queue, &msg);
     TEST_ASSERT_EQUAL(TASK_STATE_READY, consumer->state);
@@ -162,16 +139,16 @@ void test_send_unblocks_consumer(void) {
 
 void test_waiters_wake_in_arrival_order(void) {
     void *r;
-    TCB_t *first = setup_current_task(1);
+    TCB_t *first = host_current(1);
     park_on_yield = 1;
     if (setjmp(park) == 0)
         ipc_receive(&queue, &r);
-    TCB_t *second = setup_current_task(1);
+    TCB_t *second = host_current(1);
     if (setjmp(park) == 0)
         ipc_receive(&queue, &r);
     park_on_yield = 0;
 
-    setup_current_task(1);
+    host_current(1);
     int msg = 7;
     ipc_send(&queue, &msg);
     TEST_ASSERT_EQUAL(TASK_STATE_READY, first->state);
@@ -181,13 +158,13 @@ void test_waiters_wake_in_arrival_order(void) {
 
 void test_waking_higher_priority_yields(void) {
     void *r;
-    TCB_t *consumer = setup_current_task(0);
+    TCB_t *consumer = host_current(0);
     park_on_yield = 1;
     if (setjmp(park) == 0)
         ipc_receive(&queue, &r);
     park_on_yield = 0;
 
-    setup_current_task(2);
+    host_current(2);
     int msg = 1;
     ipc_send(&queue, &msg);
     TEST_ASSERT_EQUAL(TASK_STATE_READY, consumer->state);
@@ -196,13 +173,13 @@ void test_waking_higher_priority_yields(void) {
 
 void test_waking_equal_priority_does_not_yield(void) {
     void *r;
-    setup_current_task(1);
+    host_current(1);
     park_on_yield = 1;
     if (setjmp(park) == 0)
         ipc_receive(&queue, &r);
     park_on_yield = 0;
 
-    setup_current_task(1);
+    host_current(1);
     int msg = 1;
     ipc_send(&queue, &msg);
     TEST_ASSERT_EQUAL_INT(1, yield_called);
@@ -235,9 +212,9 @@ static void steal_free_slot(int call) {
 void test_send_rechecks_after_wake(void) {
     for (int i = 0; i < 4; i++)
         ipc_send(&queue, &m[i]);
-    peer_a = new_task(1);
-    peer_b = new_task(1);
-    blocked = setup_current_task(1);
+    peer_a = host_task(1);
+    peer_b = host_task(1);
+    blocked = host_current(1);
     on_yield = steal_free_slot;
 
     ipc_send(&queue, &mine);
@@ -268,9 +245,9 @@ static void steal_message(int call) {
 }
 
 void test_receive_rechecks_after_wake(void) {
-    peer_a = new_task(1);
-    peer_b = new_task(1);
-    blocked = setup_current_task(1);
+    peer_a = host_task(1);
+    peer_b = host_task(1);
+    blocked = host_current(1);
     on_yield = steal_message;
 
     void *r = NULL;

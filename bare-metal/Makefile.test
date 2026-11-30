@@ -1,7 +1,7 @@
 # Makefile for host tests (x86): unit tests with Unity, property tests with theft
 
 CC      = gcc
-CFLAGS  = -std=c11 -Wall -Wextra -g -Iinclude -Itests/unity/src
+CFLAGS  = -std=c11 -Wall -Wextra -g -Iinclude -Itests -Itests/unity/src
 LDFLAGS =
 
 UNITY_SRC = tests/unity/src/unity.c
@@ -12,6 +12,10 @@ THEFT_SRC = $(wildcard $(THEFT_DIR)/*.c)
 THEFT_OBJ = $(patsubst $(THEFT_DIR)/%.c, $(BUILD)/theft/%.o, $(THEFT_SRC))
 THEFT_LIB = $(BUILD)/libtheft.a
 PROP_SRC  = tests/prop.c $(THEFT_LIB)
+
+# sync primitives with the scheduler and host stand-ins for the rest
+HOST_SRC  = kernel/scheduler.c tests/host_kernel.c
+SYNC_SRC  = kernel/waitq.c $(HOST_SRC)
 
 BUILD   = build/tests
 
@@ -32,11 +36,11 @@ $(BUILD)/test_scheduler: tests/test_scheduler.c kernel/scheduler.c $(UNITY_SRC) 
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 # --- test_semaphore ---
-$(BUILD)/test_semaphore: tests/test_semaphore.c kernel/semaphore.c kernel/scheduler.c $(UNITY_SRC) | $(BUILD)
+$(BUILD)/test_semaphore: tests/test_semaphore.c kernel/semaphore.c $(SYNC_SRC) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 # --- test_ipc ---
-$(BUILD)/test_ipc: tests/test_ipc.c kernel/ipc.c kernel/mem.c kernel/scheduler.c $(UNITY_SRC) | $(BUILD)
+$(BUILD)/test_ipc: tests/test_ipc.c kernel/ipc.c kernel/mem.c $(SYNC_SRC) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
 # --- test_kprintf ---
@@ -56,13 +60,13 @@ PROP_CFLAGS = $(CFLAGS) -I$(THEFT_DIR)
 $(BUILD)/prop_mem: tests/prop_mem.c kernel/mem.c $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
-$(BUILD)/prop_ipc: tests/prop_ipc.c kernel/ipc.c kernel/mem.c kernel/scheduler.c $(PROP_SRC) | $(BUILD)
+$(BUILD)/prop_ipc: tests/prop_ipc.c kernel/ipc.c kernel/mem.c $(SYNC_SRC) $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
 $(BUILD)/prop_scheduler: tests/prop_scheduler.c kernel/scheduler.c $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
-$(BUILD)/prop_semaphore: tests/prop_semaphore.c kernel/semaphore.c kernel/scheduler.c $(PROP_SRC) | $(BUILD)
+$(BUILD)/prop_semaphore: tests/prop_semaphore.c kernel/semaphore.c $(SYNC_SRC) $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
 $(BUILD)/prop_kprintf: tests/prop_kprintf.c kernel/kprintf.c $(PROP_SRC) | $(BUILD)

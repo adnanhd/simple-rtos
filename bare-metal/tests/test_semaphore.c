@@ -1,32 +1,13 @@
 #include "unity.h"
 #include "semaphore.h"
 #include "scheduler.h"
-
-/* Host stubs for irq_disable/irq_restore */
-uint32_t irq_disable(void) { return 0; }
-void irq_restore(uint32_t flags) { (void)flags; }
+#include "host_kernel.h"
 
 /* Track whether task_yield was called */
 static int yield_called;
 
 void task_yield(void) {
     yield_called++;
-}
-
-extern TCB_t *scheduler_get_task_pool(void);
-
-static TCB_t *setup_current_task(uint8_t priority) {
-    TCB_t *pool = scheduler_get_task_pool();
-    for (int i = 0; i < MAX_TASKS; i++) {
-        if (pool[i].state == TASK_STATE_DEAD) {
-            pool[i].priority = priority;
-            pool[i].state = TASK_STATE_RUNNING;
-            pool[i].next = NULL;
-            current_tcb = &pool[i];
-            return &pool[i];
-        }
-    }
-    return NULL;
 }
 
 void setUp(void) {
@@ -47,7 +28,7 @@ void test_init(void) {
 void test_signal_increments(void) {
     Semaphore_t sem;
     semaphore_init(&sem, 0);
-    setup_current_task(1);
+    host_current(1);
 
     semaphore_signal(&sem);
     TEST_ASSERT_EQUAL_INT(1, sem.count);
@@ -56,7 +37,7 @@ void test_signal_increments(void) {
 void test_wait_decrements(void) {
     Semaphore_t sem;
     semaphore_init(&sem, 2);
-    setup_current_task(1);
+    host_current(1);
 
     semaphore_wait(&sem);
     TEST_ASSERT_EQUAL_INT(1, sem.count);
@@ -66,7 +47,7 @@ void test_wait_decrements(void) {
 void test_wait_blocks_when_zero(void) {
     Semaphore_t sem;
     semaphore_init(&sem, 0);
-    TCB_t *task = setup_current_task(1);
+    TCB_t *task = host_current(1);
 
     semaphore_wait(&sem);
     TEST_ASSERT_EQUAL_INT(-1, sem.count);
@@ -78,7 +59,7 @@ void test_wait_blocks_when_zero(void) {
 void test_signal_unblocks_waiter(void) {
     Semaphore_t sem;
     semaphore_init(&sem, 0);
-    TCB_t *task = setup_current_task(1);
+    TCB_t *task = host_current(1);
 
     /* Block the task */
     semaphore_wait(&sem);
@@ -93,7 +74,7 @@ void test_signal_unblocks_waiter(void) {
 void test_counting_semaphore(void) {
     Semaphore_t sem;
     semaphore_init(&sem, 3);
-    setup_current_task(1);
+    host_current(1);
 
     /* Three waits should succeed without blocking */
     semaphore_wait(&sem);
@@ -113,11 +94,11 @@ void test_multiple_waiters(void) {
     semaphore_init(&sem, 0);
 
     /* Block two tasks on the semaphore */
-    TCB_t *t1 = setup_current_task(1);
+    TCB_t *t1 = host_current(1);
     semaphore_wait(&sem);
     TEST_ASSERT_EQUAL(TASK_STATE_BLOCKED, t1->state);
 
-    TCB_t *t2 = setup_current_task(1);
+    TCB_t *t2 = host_current(1);
     semaphore_wait(&sem);
     TEST_ASSERT_EQUAL(TASK_STATE_BLOCKED, t2->state);
 
@@ -133,10 +114,10 @@ void test_multiple_waiters(void) {
 void test_signal_waking_higher_priority_yields(void) {
     Semaphore_t sem;
     semaphore_init(&sem, 0);
-    TCB_t *waiter = setup_current_task(0);
+    TCB_t *waiter = host_current(0);
     semaphore_wait(&sem);
 
-    setup_current_task(2);
+    host_current(2);
     semaphore_signal(&sem);
     TEST_ASSERT_EQUAL(TASK_STATE_READY, waiter->state);
     TEST_ASSERT_EQUAL_INT(2, yield_called);
@@ -145,10 +126,10 @@ void test_signal_waking_higher_priority_yields(void) {
 void test_signal_waking_lower_priority_does_not_yield(void) {
     Semaphore_t sem;
     semaphore_init(&sem, 0);
-    setup_current_task(3);
+    host_current(3);
     semaphore_wait(&sem);
 
-    setup_current_task(1);
+    host_current(1);
     semaphore_signal(&sem);
     TEST_ASSERT_EQUAL_INT(1, yield_called);
 }

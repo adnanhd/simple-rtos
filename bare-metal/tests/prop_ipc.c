@@ -2,10 +2,9 @@
 #include "ipc.h"
 #include "mem.h"
 #include "scheduler.h"
+#include "host_kernel.h"
 
 /* Host stubs; no op here blocks, so task_yield is never reached */
-uint32_t irq_disable(void) { return 0; }
-void irq_restore(uint32_t flags) { (void)flags; }
 void task_yield(void) { }
 
 #define MAX_CAPACITY 8

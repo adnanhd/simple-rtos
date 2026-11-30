@@ -1,30 +1,13 @@
 #include "ipc.h"
 #include "mem.h"
 #include "scheduler.h"
+#include "waitq.h"
+#include "task.h"
 #include "irq.h"
 
-/* Weak symbol - overridden by real implementation on bare-metal */
-__attribute__((weak)) void task_yield(void) { }
-
-/* Block the current task at the tail of a wait list; IRQs must be off. */
-static void block_on(TCB_t **list) {
-    while (*list)
-        list = &(*list)->next;
-    current_tcb->state = TASK_STATE_BLOCKED;
-    current_tcb->next = NULL;
-    *list = current_tcb;
-    task_yield();
-}
-
-/* Make the oldest waiter ready and yield if it outranks us; IRQs must be off. */
+/* Wake the oldest waiter and yield if it outranks us; IRQs must be off */
 static void wake_one(TCB_t **list) {
-    TCB_t *task = *list;
-    if (!task)
-        return;
-    *list = task->next;
-    task->next = NULL;
-    scheduler_add_task(task);
-    if (scheduler_higher_ready())
+    if (waitq_wake(list) && scheduler_higher_ready())
         task_yield();
 }
 
@@ -50,7 +33,7 @@ int ipc_send(IPC_t *q, void *message) {
     uint32_t flags = irq_disable();
     /* Re-check after waking: another producer may have taken the slot */
     while (q->count == q->capacity)
-        block_on(&q->waitingProducers);
+        waitq_block(&q->waitingProducers);
     q->buffer[q->tail] = message;
     q->tail = (q->tail + 1) % q->capacity;
     q->count++;
@@ -63,7 +46,7 @@ int ipc_receive(IPC_t *q, void **message) {
     uint32_t flags = irq_disable();
     /* Re-check after waking: another consumer may have taken the message */
     while (q->count == 0)
-        block_on(&q->waitingConsumers);
+        waitq_block(&q->waitingConsumers);
     *message = q->buffer[q->head];
     q->head = (q->head + 1) % q->capacity;
     q->count--;

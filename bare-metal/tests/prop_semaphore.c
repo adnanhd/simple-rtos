@@ -1,10 +1,9 @@
 #include "prop.h"
 #include "semaphore.h"
 #include "scheduler.h"
+#include "host_kernel.h"
 
 /* Host stubs; the stub yield only counts, the task stays where it is */
-uint32_t irq_disable(void) { return 0; }
-void irq_restore(uint32_t flags) { (void)flags; }
 static int yield_calls;
 void task_yield(void) { yield_calls++; }
 
