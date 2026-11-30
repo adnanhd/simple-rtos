@@ -72,9 +72,16 @@ $(BUILD)/prop_semaphore: tests/prop_semaphore.c kernel/semaphore.c $(SYNC_SRC) $
 $(BUILD)/prop_kprintf: tests/prop_kprintf.c kernel/kprintf.c $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
+# --- test_mutex ---
+$(BUILD)/test_mutex: tests/test_mutex.c kernel/mutex.c $(SYNC_SRC) $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+$(BUILD)/prop_mutex: tests/prop_mutex.c kernel/mutex.c $(SYNC_SRC) $(PROP_SRC) | $(BUILD)
+	$(CC) $(PROP_CFLAGS) -o $@ $^
+
 # --- test targets list (extended per phase) ---
-TESTS = $(BUILD)/test_mem $(BUILD)/test_mq $(BUILD)/test_scheduler $(BUILD)/test_semaphore $(BUILD)/test_ipc $(BUILD)/test_kprintf \
-        $(BUILD)/prop_mem $(BUILD)/prop_ipc $(BUILD)/prop_scheduler $(BUILD)/prop_semaphore $(BUILD)/prop_kprintf
+TESTS = $(BUILD)/test_mem $(BUILD)/test_mq $(BUILD)/test_scheduler $(BUILD)/test_semaphore $(BUILD)/test_ipc $(BUILD)/test_kprintf $(BUILD)/test_mutex \
+        $(BUILD)/prop_mem $(BUILD)/prop_ipc $(BUILD)/prop_scheduler $(BUILD)/prop_semaphore $(BUILD)/prop_kprintf $(BUILD)/prop_mutex
 
 test: $(TESTS)
 	@echo "=== Running all tests ==="

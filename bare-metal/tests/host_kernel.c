@@ -9,7 +9,7 @@ TCB_t *host_task(uint8_t priority) {
     TCB_t *pool = scheduler_get_task_pool();
     for (int i = 0; i < MAX_TASKS; i++) {
         if (pool[i].state == TASK_STATE_DEAD) {
-            pool[i].priority = priority;
+            pool[i].priority = pool[i].base_priority = priority;
             pool[i].state = TASK_STATE_RUNNING;
             pool[i].next = NULL;
             return &pool[i];

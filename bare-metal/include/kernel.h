@@ -22,7 +22,8 @@ typedef enum {
 typedef struct TCB {
     uint32_t    *sp;
     struct TCB  *next;
-    uint8_t     priority;
+    uint8_t     priority;       /* current, raised while holding a mutex */
+    uint8_t     base_priority;  /* as created */
     TaskState_t state;
     uint32_t    delay_ticks;
     uint32_t    time_slice;

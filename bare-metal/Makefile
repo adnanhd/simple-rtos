@@ -23,7 +23,7 @@ LDFLAGS = -T kernel.ld -nostdlib
 # Source files
 ASM_SRCS = arch/startup.s arch/context_switch.s arch/vectors.s
 C_SRCS   = kernel/kernel.c kernel/scheduler.c kernel/semaphore.c \
-           kernel/ipc.c kernel/mq.c kernel/mem.c kernel/irq.c kernel/waitq.c \
+           kernel/ipc.c kernel/mq.c kernel/mem.c kernel/irq.c kernel/mutex.c kernel/waitq.c \
            kernel/kprintf.c kernel/libc.c \
            drivers/uart.c drivers/timer.c drivers/link.c drivers/miniuart.c \
            app/main.c
