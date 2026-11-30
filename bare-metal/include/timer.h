@@ -4,6 +4,9 @@
 #include "types.h"
 
 void timer_init(uint32_t interval_us);
-void timer_irq_handler(void);
+bool timer_irq_pending(void);
+/* Acknowledge the tick; returns the ticks elapsed: more than 1 if late,
+ * 0 for a match already counted */
+uint32_t timer_irq_handler(void);
 
 #endif /* RTOS_TIMER_H */
