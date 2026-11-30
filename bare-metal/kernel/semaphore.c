@@ -26,16 +26,25 @@ void semaphore_wait(Semaphore_t *sem) {
     irq_restore(flags);
 }
 
-void semaphore_signal(Semaphore_t *sem) {
-    uint32_t flags = irq_disable();
+/* Count one signal and make the oldest waiter ready; true if one woke */
+static bool wake_oldest(Semaphore_t *sem) {
     sem->count++;
     TCB_t *task = sem->waiting;
-    if (task) {
-        sem->waiting = task->next;
-        task->next = NULL;
-        scheduler_add_task(task);
-        if (scheduler_higher_ready())
-            task_yield();
-    }
+    if (!task)
+        return false;
+    sem->waiting = task->next;
+    task->next = NULL;
+    scheduler_add_task(task);
+    return true;
+}
+
+void semaphore_signal(Semaphore_t *sem) {
+    uint32_t flags = irq_disable();
+    if (wake_oldest(sem) && scheduler_higher_ready())
+        task_yield();
     irq_restore(flags);
+}
+
+void semaphore_signal_isr(Semaphore_t *sem) {
+    wake_oldest(sem);
 }
