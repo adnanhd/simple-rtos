@@ -4,19 +4,14 @@
 #include "types.h"
 #include "kernel.h"
 
-typedef struct WaitingNode {
-    TCB_t *task;
-    struct WaitingNode *next;
-} WaitingNode;
-
 typedef struct {
     void **buffer;
     size_t capacity;
     size_t head;
     size_t tail;
     size_t count;
-    WaitingNode *waitingConsumers;
-    WaitingNode *waitingProducers;
+    TCB_t *waitingConsumers;  /* FIFO, linked through TCB.next */
+    TCB_t *waitingProducers;
 } IPC_t;
 
 int ipc_init(IPC_t *q, size_t capacity);

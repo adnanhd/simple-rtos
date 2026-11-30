@@ -35,12 +35,6 @@ SECTIONS
     . = ALIGN(4);
     __bss_end = .;
 
-    /* Heap for memory allocator */
-    . = ALIGN(8);
-    __heap_start = .;
-    . = . + 1M;
-    __heap_end = .;
-
     /* Mode stacks (grow downward) */
     . = ALIGN(8);
     _svc_stack_bottom = .;
