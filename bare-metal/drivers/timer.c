@@ -6,6 +6,7 @@
 #define ST_BASE     (PERIPHERAL_BASE + 0x3000)
 #define ST_CS       (ST_BASE + 0x00)
 #define ST_CLO      (ST_BASE + 0x04)
+#define ST_CHI      (ST_BASE + 0x08)
 #define ST_C1       (ST_BASE + 0x10)
 #define ST_CS_M1    (1 << 1)
 
@@ -46,4 +47,13 @@ bool timer_irq_pending(void) {
 uint32_t timer_irq_handler(void) {
     mmio_write(ST_CS, ST_CS_M1);
     return count_and_arm();
+}
+
+uint64_t timer_now_us(void) {
+    uint32_t hi, lo;
+    do {
+        hi = mmio_read(ST_CHI);
+        lo = mmio_read(ST_CLO);
+    } while (mmio_read(ST_CHI) != hi);
+    return (uint64_t)hi << 32 | lo;
 }
