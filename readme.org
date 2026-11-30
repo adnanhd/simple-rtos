@@ -22,7 +22,6 @@ bare-metal/              Bare-metal ARM kernel
 ├── Makefile             ARM cross-compilation
 ├── Makefile.test        Host unit tests (x86, Unity)
 ├── kernel.ld            Linker script (kernel at 0x8000)
-├── CMakeLists.txt       CMake test config (alternative to Makefile.test)
 ├── include/             Headers
 │   ├── types.h          Freestanding type definitions
 │   ├── platform.h       MMIO helpers, peripheral base addresses
