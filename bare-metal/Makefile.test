@@ -65,9 +65,12 @@ $(BUILD)/prop_scheduler: tests/prop_scheduler.c kernel/scheduler.c $(PROP_SRC) |
 $(BUILD)/prop_semaphore: tests/prop_semaphore.c kernel/semaphore.c kernel/scheduler.c $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
+$(BUILD)/prop_kprintf: tests/prop_kprintf.c kernel/kprintf.c $(PROP_SRC) | $(BUILD)
+	$(CC) $(PROP_CFLAGS) -o $@ $^
+
 # --- test targets list (extended per phase) ---
 TESTS = $(BUILD)/test_mem $(BUILD)/test_mq $(BUILD)/test_scheduler $(BUILD)/test_semaphore $(BUILD)/test_ipc $(BUILD)/test_kprintf \
-        $(BUILD)/prop_mem $(BUILD)/prop_ipc $(BUILD)/prop_scheduler $(BUILD)/prop_semaphore
+        $(BUILD)/prop_mem $(BUILD)/prop_ipc $(BUILD)/prop_scheduler $(BUILD)/prop_semaphore $(BUILD)/prop_kprintf
 
 test: $(TESTS)
 	@echo "=== Running all tests ==="
