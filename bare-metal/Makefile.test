@@ -92,11 +92,17 @@ $(BUILD)/test_periodic: tests/test_periodic.c kernel/periodic.c $(HOST_SRC) $(UN
 $(BUILD)/prop_periodic: tests/prop_periodic.c kernel/periodic.c $(HOST_SRC) $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
+$(BUILD)/test_net: tests/test_net.c kernel/frame.c $(UNITY_SRC) | $(BUILD)
+	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+
+$(BUILD)/prop_net: tests/prop_net.c kernel/frame.c $(PROP_SRC) | $(BUILD)
+	$(CC) $(PROP_CFLAGS) -o $@ $^
+
 # --- test targets list (extended per phase) ---
 TESTS = $(BUILD)/test_mem $(BUILD)/test_mq $(BUILD)/test_scheduler $(BUILD)/test_semaphore $(BUILD)/test_ipc $(BUILD)/test_kprintf $(BUILD)/test_mutex \
-        $(BUILD)/test_event $(BUILD)/test_latest $(BUILD)/test_periodic \
+        $(BUILD)/test_event $(BUILD)/test_latest $(BUILD)/test_periodic $(BUILD)/test_net \
         $(BUILD)/prop_mem $(BUILD)/prop_ipc $(BUILD)/prop_scheduler $(BUILD)/prop_semaphore $(BUILD)/prop_kprintf $(BUILD)/prop_mutex \
-        $(BUILD)/prop_periodic
+        $(BUILD)/prop_periodic $(BUILD)/prop_net
 
 test: $(TESTS)
 	@echo "=== Running all tests ==="
