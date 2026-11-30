@@ -7,6 +7,7 @@ void scheduler_init(void);
 void scheduler_add_task(TCB_t *tcb);
 void scheduler_remove_task(TCB_t *tcb);
 TCB_t *scheduler_select_next(void);
+bool scheduler_higher_ready(void);
 void scheduler_tick(void);
 TCB_t *scheduler_alloc_task(void);
 TCB_t *scheduler_get_task_pool(void);

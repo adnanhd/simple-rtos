@@ -90,6 +90,16 @@ void scheduler_remove_task(TCB_t *tcb) {
     }
 }
 
+/* True when a ready task has a higher priority than the running one. */
+bool scheduler_higher_ready(void) {
+    if (!current_tcb)
+        return false;
+    for (int p = 0; p < current_tcb->priority; p++)
+        if (ready_queues[p].head != NULL)
+            return true;
+    return false;
+}
+
 TCB_t *scheduler_select_next(void) {
     for (int p = 0; p < MAX_PRIORITIES; p++) {
         TCB_t *next = dequeue_ready((uint8_t)p);
@@ -117,11 +127,11 @@ void scheduler_tick(void) {
         }
     }
 
-    /* Decrement current task's time slice */
+    /* Preempt the current task when its slice ends or a higher priority woke */
     if (current_tcb && current_tcb->state == TASK_STATE_RUNNING) {
         if (current_tcb->time_slice > 0)
             current_tcb->time_slice--;
-        if (current_tcb->time_slice == 0) {
+        if (current_tcb->time_slice == 0 || scheduler_higher_ready()) {
             current_tcb->state = TASK_STATE_READY;
             enqueue_ready(current_tcb);
         }

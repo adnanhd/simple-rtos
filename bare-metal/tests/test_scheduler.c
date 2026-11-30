@@ -140,7 +140,7 @@ void test_empty_returns_current(void) {
     /* Remove idle from ready queue since it's "running" */
     scheduler_remove_task(idle);
 
-    /* No ready tasks — should return current */
+    /* No ready tasks - should return current */
     TCB_t *selected = scheduler_select_next();
     TEST_ASSERT_EQUAL_PTR(idle, selected);
 }
@@ -162,6 +162,52 @@ void test_multiple_priorities_interleave(void) {
     TEST_ASSERT_EQUAL_PTR(low, s3);
 }
 
+void test_higher_ready(void) {
+    TCB_t *cur = make_task(3);
+    TEST_ASSERT_EQUAL_PTR(cur, scheduler_select_next());
+    TEST_ASSERT_FALSE(scheduler_higher_ready());
+
+    make_task(5);
+    TEST_ASSERT_FALSE(scheduler_higher_ready());
+
+    make_task(1);
+    TEST_ASSERT_TRUE(scheduler_higher_ready());
+
+    current_tcb = NULL;
+    TEST_ASSERT_FALSE(scheduler_higher_ready());
+}
+
+void test_tick_wake_preempts_lower_priority(void) {
+    TCB_t *low = make_task(5);
+    TEST_ASSERT_EQUAL_PTR(low, scheduler_select_next());
+
+    TCB_t *pool = scheduler_get_task_pool();
+    TCB_t *high = &pool[1];
+    high->priority = 0;
+    high->state = TASK_STATE_SLEEPING;
+    high->delay_ticks = 1;
+
+    scheduler_tick();
+    TEST_ASSERT_EQUAL(TASK_STATE_READY, low->state);
+    TEST_ASSERT_EQUAL_PTR(high, scheduler_select_next());
+    TEST_ASSERT_EQUAL_PTR(low, scheduler_select_next());
+}
+
+void test_tick_wake_equal_priority_keeps_running(void) {
+    TCB_t *cur = make_task(2);
+    TEST_ASSERT_EQUAL_PTR(cur, scheduler_select_next());
+
+    TCB_t *pool = scheduler_get_task_pool();
+    TCB_t *peer = &pool[1];
+    peer->priority = 2;
+    peer->state = TASK_STATE_SLEEPING;
+    peer->delay_ticks = 1;
+
+    scheduler_tick();
+    TEST_ASSERT_EQUAL(TASK_STATE_RUNNING, cur->state);
+    TEST_ASSERT_EQUAL(TASK_STATE_READY, peer->state);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_select_highest_priority);
@@ -172,5 +218,8 @@ int main(void) {
     RUN_TEST(test_blocked_task_skipped);
     RUN_TEST(test_empty_returns_current);
     RUN_TEST(test_multiple_priorities_interleave);
+    RUN_TEST(test_higher_ready);
+    RUN_TEST(test_tick_wake_preempts_lower_priority);
+    RUN_TEST(test_tick_wake_equal_priority_keeps_running);
     return UNITY_END();
 }
