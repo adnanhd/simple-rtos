@@ -7,16 +7,16 @@
 uint32_t irq_disable(void) {
     uint32_t cpsr;
     __asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
-    __asm__ volatile("cpsid i");
+    __asm__ volatile("cpsid i" ::: "memory");
     return cpsr;
 }
 
 void irq_restore(uint32_t flags) {
-    __asm__ volatile("msr cpsr_c, %0" : : "r"(flags));
+    __asm__ volatile("msr cpsr_c, %0" : : "r"(flags) : "memory");
 }
 
 void irq_enable(void) {
-    __asm__ volatile("cpsie i");
+    __asm__ volatile("cpsie i" ::: "memory");
 }
 
 /* Context switch declared in assembly */
