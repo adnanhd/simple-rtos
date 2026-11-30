@@ -1,4 +1,4 @@
-#+TITLE: RTOS — Bare-Metal ARM Real-Time Microkernel
+#+TITLE: RTOS - Bare-Metal ARM Real-Time Microkernel
 #+DATE: 2026-02-20
 
 * Overview
@@ -6,62 +6,118 @@ A minimal real-time microkernel targeting *ARMv7-A* (Cortex-A7).
 Runs bare-metal on *QEMU* (~raspi2b~) and *Raspberry Pi* 2/3/4 hardware.
 
 Features:
-- Priority-based preemptive scheduler (8 levels, round-robin within level)
-- Timer-driven preemption via ARM Timer IRQ
-- Cooperative yield and task sleep
-- Counting semaphores with blocking wait
-- IPC message queues (ring buffer, blocking send/receive)
+- Priority-based preemptive scheduler (8 levels, round-robin within level);
+  a task woken at a higher priority preempts the running one at once
+- Timer-driven preemption via the BCM2835 System Timer IRQ
+- Cooperative yield, task sleep and periodic ~task_delay_until~
+- Interrupt handlers attached per GPU IRQ (~irq_attach~); a late timer
+  interrupt counts every tick it missed
+- Counting semaphores with blocking wait, waiters woken in FIFO order
+- Mutexes with priority inheritance, waiters served in FIFO order
+- An idle task added by ~kernel_start~, so a blocking task always switches away
+- IPC message queues (ring buffer, blocking send/receive, FIFO waiters)
 - Pub/sub message queue with callbacks
+- Events: a flag that stays set and releases every waiter at once
+- Latest-value cells: one task puts, others get a whole copy, never a torn one
+- Periodic jobs with deadline statistics (jobs, misses, jitter, response)
+- A network layer over the link: framed, addressed, typed messages, each
+  delivered to the mq subscribers of its type
 - K&R-style memory allocator
-- PL011 UART serial console
+- PL011 UART serial console; mini UART console when the PL011 is the link
 - Minimal ~kprintf~ (~%d~, ~%u~, ~%x~, ~%s~, ~%c~, ~%p~)
 
 * Project Structure
 #+BEGIN_SRC
 bare-metal/              Bare-metal ARM kernel
-├── Makefile             ARM cross-compilation
-├── Makefile.test        Host unit tests (x86, Unity)
-├── kernel.ld            Linker script (kernel at 0x8000)
-├── include/             Headers
-│   ├── types.h          Freestanding type definitions
-│   ├── platform.h       MMIO helpers, peripheral base addresses
-│   ├── kernel.h         TCB struct, task states, constants
-│   ├── scheduler.h      Scheduler API
-│   ├── semaphore.h      Semaphore API
-│   ├── ipc.h            IPC queue API
-│   ├── mq.h             Pub/sub message queue API
-│   ├── mem.h            Memory allocator API
-│   ├── irq.h            IRQ enable/disable/restore
-│   ├── uart.h           UART driver API
-│   ├── timer.h          Timer driver API
-│   └── kprintf.h        Minimal printf API
-├── arch/                ARM assembly
-│   ├── startup.s        Boot: vector table, stacks, BSS clear
-│   ├── context_switch.s Register save/restore (r0-r12, lr, cpsr)
-│   └── vectors.s        IRQ exception handler stub
-├── kernel/              Kernel modules
-│   ├── kernel.c         kernel_main, task_create, task_yield, task_sleep
-│   ├── scheduler.c      Priority ready queues, tick handler
-│   ├── semaphore.c      Counting semaphores
-│   ├── ipc.c            Ring-buffer IPC with blocking
-│   ├── mq.c             Pub/sub callbacks
-│   ├── mem.c            K&R memory allocator
-│   ├── irq.c            IRQ dispatch, timer preemption
-│   └── kprintf.c        Minimal printf
-├── drivers/
-│   ├── uart.c           PL011 UART (RPi2/3/4, QEMU raspi2b)
-│   └── timer.c          BCM2835 ARM Timer
-├── app/
-│   └── main.c           Demo tasks (priorities, semaphore, IPC)
-└── tests/               Unit tests (Unity framework)
-    ├── test_mem.c        11 tests
-    ├── test_mq.c         8 tests
-    ├── test_scheduler.c  8 tests
-    ├── test_semaphore.c  7 tests
-    ├── test_ipc.c        7 tests
-    ├── test_kprintf.c    15 tests
-    └── unity/            Unity test framework (vendored)
-
+|-- Makefile             ARM cross-compilation; APP=demo (default) or APP=cluster
+|-- Makefile.test        Host unit and property tests (x86)
+|-- Dockerfile           Toolchain, QEMU and Python in one image
+|-- kernel.ld            Linker script (kernel at 0x8000)
+|-- include/             Headers
+|   |-- types.h          Freestanding type definitions
+|   |-- platform.h       MMIO helpers, peripheral base addresses
+|   |-- kernel.h         TCB struct, task states, constants
+|   |-- scheduler.h      Scheduler API
+|   |-- semaphore.h      Semaphore API
+|   |-- mutex.h          Priority-inheritance mutex API
+|   |-- waitq.h          FIFO of blocked tasks, shared by the primitives above
+|   |-- event.h          Event (set once, wakes all) API
+|   |-- latest.h         Latest-value cell API
+|   |-- periodic.h       Periodic job and deadline statistics API
+|   |-- frame.h          Link layer: frame format, encoder, parser
+|   |-- net.h            Network layer: addresses, broadcast, typed subscribers
+|   |-- ipc.h            IPC queue API
+|   |-- mq.h             Pub/sub message queue API
+|   |-- mem.h            Memory allocator API
+|   |-- irq.h            IRQ enable/disable/restore
+|   |-- task.h           Task API: create, yield, sleep, delay_until, kernel_start
+|   |-- uart.h           UART driver API
+|   |-- miniuart.h       Mini UART console API
+|   |-- link.h           Interrupt-driven, timestamped byte link API
+|   |-- timer.h          Timer driver API
+|   `-- kprintf.h        Minimal printf API
+|-- arch/                ARM assembly
+|   |-- startup.s        Boot: vector table, stacks, BSS clear
+|   |-- context_switch.s Register save/restore (r0-r12, lr, cpsr)
+|   `-- vectors.s        IRQ exception handler stub
+|-- kernel/              Kernel modules
+|   |-- kernel.c         task_create, task_yield, task_sleep, kernel_start, idle task
+|   |-- scheduler.c      Priority ready queues, tick handler
+|   |-- semaphore.c      Counting semaphores
+|   |-- mutex.c          Priority-inheritance mutexes
+|   |-- waitq.c          Block at the tail, wake the oldest
+|   |-- event.c          Events
+|   |-- latest.c         Latest-value cells
+|   |-- periodic.c       Periodic jobs
+|   |-- frame.c          Frame encoder and parser
+|   |-- net.c            Send under a priority-inheritance mutex; receive and publish
+|   |-- ipc.c            Ring-buffer IPC with blocking
+|   |-- mq.c             Pub/sub callbacks
+|   |-- mem.c            K&R memory allocator
+|   |-- irq.c            IRQ dispatch, irq_attach, preemption on return
+|   |-- kprintf.c        Minimal printf
+|   `-- libc.c           memcpy and memset, which GCC calls even freestanding
+|-- drivers/
+|   |-- uart.c           PL011 UART on GPIO14/15, clock set via mailbox, RX interrupt
+|   |-- miniuart.c       Mini UART, transmit only
+|   |-- link.c           PL011 link: RX interrupt stamps each byte with the time;
+|   |                    when its ring is full it pauses instead of dropping
+|   `-- timer.c          BCM2835 System Timer (1 MHz, channel 1)
+|-- app/
+|   |-- main.c           Demo tasks (priorities, semaphore, IPC)
+|   `-- cluster/         Cluster node: clock sync, sensing, federated training
+|       |-- main.c       Tasks and their priorities
+|       |-- proto.h      Cluster message types over net.h
+|       |-- clock.c      Simulated crystal and the clock-sync line fit
+|       `-- model.c      Simulated sensor, features, logistic regression
+|-- tools/
+|   `-- cluster.py       Starts N QEMU nodes, routes their frames, prints records
+`-- tests/               Unit tests (Unity) and property tests (theft)
+    |-- test_mem.c        11 tests
+    |-- test_mq.c         8 tests
+    |-- test_scheduler.c  13 tests
+    |-- test_semaphore.c  9 tests
+    |-- test_ipc.c        12 tests
+    |-- test_kprintf.c    15 tests
+    |-- test_mutex.c      6 tests
+    |-- test_event.c      4 tests
+    |-- test_latest.c     3 tests
+    |-- test_periodic.c   6 tests
+    |-- test_net.c        9 tests: frames, addressing, delivery by type
+    |-- test_cluster.c    4 tests: clock sync, sigmoid, training
+    |-- host_kernel.c     Host stand-ins (IRQ masking, tasks run by hand) for the tests above
+    |-- prop.c, prop.h    Random op-sequence generator shared by the property tests
+    |-- prop_mem.c        Live blocks stay disjoint and intact under malloc/free/realloc
+    |-- prop_ipc.c        Queue behaves as a bounded FIFO
+    |-- prop_scheduler.c  Scheduler matches a per-priority FIFO model
+    |-- prop_semaphore.c  Semaphore matches a counter plus FIFO model
+    |-- prop_kprintf.c    kprintf prints what snprintf prints
+    |-- prop_mutex.c      Mutex owner runs at its best waiter's priority, FIFO handover
+    |-- prop_periodic.c   Statistics add up to the jobs since the last take
+    |-- prop_net.c        Parser yields the frames sent; net delivers what was sent, to whom
+    |-- prop_cluster.c    Clock error within the reported bound
+    |-- theft/            theft property testing library (vendored, see VERSION)
+    `-- unity/            Unity test framework (vendored)
 #+END_SRC
 
 * Prerequisites
@@ -75,8 +131,16 @@ sudo pacman -S arm-none-eabi-gcc arm-none-eabi-newlib
 sudo pacman -S qemu-system-arm
 #+END_SRC
 
-** Host build tools (for unit tests)
+** Host build tools (for host tests)
 ~gcc~ and ~make~ (already installed on most systems).
+
+** Or all of it in Docker
+#+BEGIN_SRC sh
+cd bare-metal
+docker build -t rtos-arm - < Dockerfile
+docker run --rm --user $(id -u):$(id -g) -v $PWD:/w -w /w rtos-arm make
+#+END_SRC
+Any ~make~ command below runs the same way.
 
 * Building
 ** Bare-metal kernel (ARM cross-compilation)
@@ -86,18 +150,20 @@ make
 #+END_SRC
 
 Outputs:
-- ~build/kernel.elf~ — ELF for QEMU / GDB
-- ~build/kernel.bin~ — raw binary
-- ~build/kernel7.img~ — RPi bootloader image
-- ~build/kernel.list~ — disassembly listing
+- ~build/kernel.elf~ - ELF for QEMU / GDB
+- ~build/kernel.bin~ - raw binary
+- ~build/kernel7.img~ - RPi bootloader image
+- ~build/kernel.list~ - disassembly listing
 
-** Unit tests (host x86)
+** Unit and property tests (host x86)
 #+BEGIN_SRC sh
 cd bare-metal
 make -f Makefile.test test
 #+END_SRC
 
-Runs all 56 tests across 6 modules.
+Runs 100 unit tests across 12 files, then 10 property tests of 500 trials
+each. A property test prints its seed; a failing one prints the shrunk
+operation sequence. Rerun a seed with ~PROP_SEED=0x... make -f Makefile.test test~.
 
 * Running
 ** QEMU
@@ -119,26 +185,96 @@ arm-none-eabi-gdb build/kernel.elf -ex "target remote :1234"
 #+END_SRC
 
 ** Raspberry Pi hardware
-1. Format an SD card as FAT32.
-2. Copy RPi firmware files to the SD card root:
-   - ~bootcode.bin~, ~start.elf~, ~fixup.dat~ (from [[https://github.com/raspberrypi/firmware/tree/master/boot][raspberrypi/firmware]])
-3. Copy ~build/kernel7.img~ to the SD card root.
-4. Optionally create ~config.txt~:
+Not yet tried on a real board; the steps below follow the firmware docs.
+
+1. Build: ~make~ for Pi 2/3, ~make PLATFORM=RPI4~ for Pi 4.
+2. Format an SD card as FAT32.
+3. Copy RPi firmware files to the SD card root (from [[https://github.com/raspberrypi/firmware/tree/master/boot][raspberrypi/firmware]]):
+   - Pi 2/3: ~bootcode.bin~, ~start.elf~, ~fixup.dat~
+   - Pi 4: ~start4.elf~, ~fixup4.dat~
+4. Copy ~build/kernel7.img~ to the SD card root.
+5. Create ~config.txt~:
    #+BEGIN_SRC
    kernel=kernel7.img
    arm_64bit=0
+   # Pi 4 only: route IRQs through the legacy controller, not the GIC-400
+   enable_gic=0
    #+END_SRC
-5. Connect a USB-to-serial adapter to GPIO 14 (TX) and GPIO 15 (RX).
-6. Open a serial terminal at 115200 baud (e.g. ~minicom -b 115200 -D /dev/ttyUSB0~).
-7. Insert SD card and power on.
+6. Connect a USB-to-serial adapter to GPIO 14 (TX) and GPIO 15 (RX).
+7. Open a serial terminal at 115200 baud (e.g. ~minicom -b 115200 -D /dev/ttyUSB0~).
+8. Insert SD card and power on.
+
+** Cluster of nodes in QEMU
+#+BEGIN_SRC sh
+cd bare-metal
+make APP=cluster cluster NODES=5 DURATION=60 > run.tsv
+#+END_SRC
+
+~tools/cluster.py~ starts ~NODES~ QEMU ~raspi2b~ machines running the same
+image. Each node's PL011 is a TCP link to the router, its console (mini
+UART) goes to ~build/cluster/logs/node<i>.log~. The router assigns ids and
+gives each node a simulated crystal error (30, 80, -120, 200, -50 ppm,
+cycled, and a start offset within +/- 0.5 s). It prints one record per
+round and one per node each second; the columns are in the script's
+docstring.
+
+On every node:
+- ~clock~ (priority 0): nodes other than 0 ping node 0 every 100 ms. The
+  link interrupt stamps the arrival of each frame and the sender stamps
+  its departure, NTP style, and a line fitted to the last 16 exchanges
+  gives offset and rate. The true error at an exchange is within the
+  measured error plus half the round trip; the node reports both, and the
+  router, which knows the crystals, reports the true error.
+- ~sense~ (priority 0): samples a simulated vibration sensor at 100 Hz and
+  runs the model on the last 32 samples; deadline 1 ms after release.
+- ~train~ (priority 5): federated averaging; node 0 sends weights, every
+  node runs 10 epochs of SGD on its last 256 samples and returns the change.
+  Node 0 closes a round after 3 s with the updates that came, so a lost
+  frame or a dead node does not stop training; the router keeps routing
+  between the nodes that are left.
+
+The node is built on the kernel protocols: messages go through ~net~
+(one handler per message type, run by the ~net~ task; sends under a
+priority-inheritance mutex, so ~train~ holding it cannot keep ~clock~
+waiting behind middle-priority tasks), ~sense~ is a ~periodic~ job whose
+statistics ~report~ takes each second, the model weights and the clock
+line are ~latest~ cells, and the router's START is an ~event~.
+
+~make APP=cluster CPPFLAGS=-DLOAD_ABOVE_RT~ puts ~train~ above ~clock~ and
+~sense~, for comparison.
+
+Runs of 60 s, 5 nodes, QEMU 10.0.13 in Docker, on a host with other jobs'
+disk I/O (I/O pressure 30-90%), 2026-11-30. Clock figures after the first 10 s.
+
+| | normal | train above RT |
+|-+-+-|
+| missed deadlines, of 5869 jobs per node (node 0) | 1-108 (108) | 25-438 (438) |
+| worst sensor response | 1.2-3.3 ms | 19.6-46.9 ms |
+| clock: median true error, nodes 1-4 | 21-90 us | |
+| clock: worst true error, nodes 1-4 | 73-529 us | 128-242 us |
+| clock: seconds over the reported bound | 0 of 200 | 0 of 200 |
+| model accuracy after 40 rounds (baseline 0.879) | 0.957 | 0.957 |
+
+Node 0 answers every ping and misses the most. In the normal run its
+misses fell in seconds 1-18 and stopped, with the work unchanged from
+second 8 on; an earlier normal run with less host load had 2. With node 3
+killed 1 s after start, all 40 rounds closed with the other 4 nodes
+(accuracy 0.972). A build with ~-DRX_RING=32~ gave the same 40 rounds and
+final model as the 256-byte ring.
+
+The clock keeps its bound under both priority orders, because its
+timestamps come from the link interrupt and the moment of sending, not
+from when a task runs. The cluster uses the PL011 as the link and the
+mini UART as the console, so on a real board it would need wiring other
+than the console steps above; it has been run only in QEMU.
 
 * Architecture
 - *Target:* ARMv7-A (AArch32), Cortex-A7
-- *Kernel mode:* SVC (Supervisor)
+- *Kernel mode:* SVC (Supervisor); boot leaves HYP mode first when the firmware starts there
 - *Single-core:* Cores 1-3 parked at boot
 - *Memory:* Kernel loaded at ~0x8000~, 1MB heap, dedicated mode stacks
 - *Scheduling:* 8 priority levels (0=highest), round-robin within level, 10-tick time slices
-- *Preemption:* ARM Timer fires every 1ms, IRQ handler checks time slice and context switches
+- *Preemption:* System Timer fires every 1ms; on return the IRQ handler switches when the time slice ended or a tick or handler woke a higher-priority task
 - *Critical sections:* ~irq_disable()~ / ~irq_restore()~ around shared state
 - *Peripherals:* BCM2835 base ~0x3F000000~ (RPi2/3), ~0xFE000000~ (RPi4 via ~PLATFORM_RPI4~)
 
