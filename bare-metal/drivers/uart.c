@@ -1,5 +1,6 @@
 #include "uart.h"
 #include "platform.h"
+#include "irq.h"
 
 /* PL011 UART register offsets */
 #define UART0_BASE      (PERIPHERAL_BASE + 0x201000)
@@ -16,6 +17,8 @@
 /* Flag register bits */
 #define UART_FR_TXFF    (1 << 5)
 #define UART_FR_RXFE    (1 << 4)
+#define UART_IMSC_RX    ((1 << 4) | (1 << 6))   /* RX level and RX timeout */
+#define UART_GPU_IRQ    57
 
 #define GPFSEL1         (PERIPHERAL_BASE + 0x200004)
 
@@ -116,4 +119,22 @@ void uart_puts(const char *s) {
             uart_putc('\r');
         uart_putc(*s++);
     }
+}
+
+bool uart_rx_ready(void) {
+    return !(mmio_read(UART_FR) & UART_FR_RXFE);
+}
+
+uint8_t uart_rx_byte(void) {
+    return (uint8_t)(mmio_read(UART_DR) & 0xFF);
+}
+
+void uart_rx_irq(irq_handler_t handler) {
+    mmio_write(UART_ICR, 0x7FF);
+    mmio_write(UART_IMSC, UART_IMSC_RX);
+    irq_attach(UART_GPU_IRQ, handler);
+}
+
+void uart_rx_irq_mask(bool masked) {
+    mmio_write(UART_IMSC, masked ? 0 : UART_IMSC_RX);
 }
