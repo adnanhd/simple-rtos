@@ -80,6 +80,8 @@ $(BUILD)/prop_mutex: tests/prop_mutex.c kernel/mutex.c $(SYNC_SRC) $(PROP_SRC) |
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
 # --- protocols ---
+NET_SRC = kernel/net.c kernel/frame.c kernel/mq.c kernel/mem.c kernel/mutex.c $(SYNC_SRC)
+
 $(BUILD)/test_event: tests/test_event.c kernel/event.c $(SYNC_SRC) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
@@ -92,10 +94,10 @@ $(BUILD)/test_periodic: tests/test_periodic.c kernel/periodic.c $(HOST_SRC) $(UN
 $(BUILD)/prop_periodic: tests/prop_periodic.c kernel/periodic.c $(HOST_SRC) $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
-$(BUILD)/test_net: tests/test_net.c kernel/frame.c $(UNITY_SRC) | $(BUILD)
+$(BUILD)/test_net: tests/test_net.c $(NET_SRC) $(UNITY_SRC) | $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
 
-$(BUILD)/prop_net: tests/prop_net.c kernel/frame.c $(PROP_SRC) | $(BUILD)
+$(BUILD)/prop_net: tests/prop_net.c $(NET_SRC) $(PROP_SRC) | $(BUILD)
 	$(CC) $(PROP_CFLAGS) -o $@ $^
 
 # --- test targets list (extended per phase) ---
