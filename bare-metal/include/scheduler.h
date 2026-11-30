@@ -9,6 +9,8 @@ void scheduler_remove_task(TCB_t *tcb);
 TCB_t *scheduler_select_next(void);
 bool scheduler_higher_ready(void);
 void scheduler_tick(void);
+uint32_t scheduler_ticks(void);
+uint32_t scheduler_delay_until(uint32_t *wake, uint32_t period);
 TCB_t *scheduler_alloc_task(void);
 TCB_t *scheduler_get_task_pool(void);
 

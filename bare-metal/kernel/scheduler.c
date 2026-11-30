@@ -8,6 +8,7 @@ typedef struct {
 static ReadyQueue_t ready_queues[MAX_PRIORITIES];
 static TCB_t task_pool[MAX_TASKS];
 static uint32_t next_task_id;
+static uint32_t tick_count;
 
 TCB_t *current_tcb;
 
@@ -22,6 +23,7 @@ void scheduler_init(void) {
     }
     current_tcb = NULL;
     next_task_id = 0;
+    tick_count = 0;
 }
 
 static void enqueue_ready(TCB_t *tcb) {
@@ -114,7 +116,20 @@ TCB_t *scheduler_select_next(void) {
     return current_tcb;
 }
 
+uint32_t scheduler_ticks(void) {
+    return tick_count;
+}
+
+/* Advance *wake by period; return the ticks left until it, 0 if passed. */
+uint32_t scheduler_delay_until(uint32_t *wake, uint32_t period) {
+    *wake += period;
+    int32_t left = (int32_t)(*wake - tick_count);
+    return left > 0 ? (uint32_t)left : 0;
+}
+
 void scheduler_tick(void) {
+    tick_count++;
+
     /* Decrement sleeping tasks and wake them if ready */
     for (int i = 0; i < MAX_TASKS; i++) {
         if (task_pool[i].state == TASK_STATE_SLEEPING) {

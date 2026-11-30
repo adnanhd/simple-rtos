@@ -81,6 +81,17 @@ void task_sleep(uint32_t ticks) {
     irq_restore(flags);
 }
 
+void task_delay_until(uint32_t *wake, uint32_t period) {
+    uint32_t flags = irq_disable();
+    uint32_t ticks = scheduler_delay_until(wake, period);
+    if (ticks) {
+        current_tcb->state = TASK_STATE_SLEEPING;
+        current_tcb->delay_ticks = ticks;
+        task_yield();
+    }
+    irq_restore(flags);
+}
+
 void task_exit(void) {
     uint32_t flags = irq_disable();
     current_tcb->state = TASK_STATE_DEAD;

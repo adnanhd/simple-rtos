@@ -208,6 +208,24 @@ void test_tick_wake_equal_priority_keeps_running(void) {
     TEST_ASSERT_EQUAL(TASK_STATE_READY, peer->state);
 }
 
+void test_delay_until_keeps_period(void) {
+    uint32_t wake = scheduler_ticks();
+    TEST_ASSERT_EQUAL_UINT32(10, scheduler_delay_until(&wake, 10));
+    /* The job woke at tick 10 and ran until 13: it sleeps 7, not 10 */
+    for (int i = 0; i < 13; i++)
+        scheduler_tick();
+    TEST_ASSERT_EQUAL_UINT32(7, scheduler_delay_until(&wake, 10));
+    TEST_ASSERT_EQUAL_UINT32(20, wake);
+}
+
+void test_delay_until_past_returns_zero(void) {
+    uint32_t wake = 0;
+    for (int i = 0; i < 25; i++)
+        scheduler_tick();
+    TEST_ASSERT_EQUAL_UINT32(0, scheduler_delay_until(&wake, 10));
+    TEST_ASSERT_EQUAL_UINT32(10, wake);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_select_highest_priority);
@@ -221,5 +239,7 @@ int main(void) {
     RUN_TEST(test_higher_ready);
     RUN_TEST(test_tick_wake_preempts_lower_priority);
     RUN_TEST(test_tick_wake_equal_priority_keeps_running);
+    RUN_TEST(test_delay_until_keeps_period);
+    RUN_TEST(test_delay_until_past_returns_zero);
     return UNITY_END();
 }
